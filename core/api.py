@@ -65,7 +65,7 @@ from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.provider_registry import ProviderRegistry
 
-CORE_VERSION = "0.5.0"
+CORE_VERSION = "0.5.1"
 
 
 class ReminderCreateBody(BaseModel):
@@ -262,6 +262,7 @@ def create_app(
         auth=TelegramAuthConfig.from_env(),
         offset_store=tg_offsets,
         status_store=tg_status,
+        core_version=CORE_VERSION,
     )
 
     @asynccontextmanager
@@ -509,6 +510,8 @@ def create_app(
             "total": len(statuses),
             "handler_registered_count": sum(1 for s in statuses if s["handler_registered"]),
             "runtime_ready_count": sum(1 for s in statuses if s["runtime_ready"]),
+            "local_ready_count": sum(1 for s in statuses if s["local_verified"]),
+            "full_capability_ready_count": sum(1 for s in statuses if s["full_capability_ready"]),
             "skills": statuses,
         }
 
@@ -523,6 +526,17 @@ def create_app(
 
     # --- New v0.3.0 Authenticated Endpoints ---
 
+    def _default_cloud_route() -> list[str]:
+        try:
+            cfg = load_routing_config(root / "config" / "model_routing.yaml")
+            chain = list(cfg.routes.get("fast_chat") or [])
+            for pid in ("openrouter_cloud", "gemini_cloud", "groq_cloud"):
+                if pid not in chain:
+                    chain.append(pid)
+            return chain
+        except Exception:
+            return ["groq_cloud", "gemini_cloud", "openrouter_cloud"]
+
     @app.post("/api/chat")
     async def chat_endpoint(
         request: Request,
@@ -530,6 +544,7 @@ def create_app(
         body: ChatRequestBody = ...,
     ) -> dict[str, Any]:
         req_id = body.request_id or getattr(request.state, "request_id", f"chat-{uuid.uuid4().hex[:10]}")
+        route_chain = _default_cloud_route() if body.allow_cloud_chat else None
         return await engine.process_message(
             actor=actor,
             text=body.text,
@@ -537,6 +552,7 @@ def create_app(
             target=body.target,
             request_id=req_id,
             allow_cloud_chat=body.allow_cloud_chat,
+            cloud_route=route_chain,
         )
 
     @app.post("/api/chat/stream")
@@ -546,6 +562,7 @@ def create_app(
         body: ChatRequestBody = ...,
     ) -> StreamingResponse:
         req_id = body.request_id or getattr(request.state, "request_id", f"chat-{uuid.uuid4().hex[:10]}")
+        route_chain = _default_cloud_route() if body.allow_cloud_chat else None
         result = await engine.process_message(
             actor=actor,
             text=body.text,
@@ -553,6 +570,7 @@ def create_app(
             target=body.target,
             request_id=req_id,
             allow_cloud_chat=body.allow_cloud_chat,
+            cloud_route=route_chain,
         )
 
         async def _sse():

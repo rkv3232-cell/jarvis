@@ -1,17 +1,14 @@
-# JARVIS v0.5.0 — Current Progress Checkpoint (Prompt 05 COMPLETE)
+# JARVIS v0.5.1 — Current Progress Checkpoint (Prompt 06A COMPLETE)
 
-- **Version:** `v0.5.0`
-- **Completed Prompt 05 Milestones:**
-  - **Issue A (Telegram Status):** `channels/telegram/status_store.py` wired into `runner.py`, `adapter.py`, and `core/api.py` (real persisted lifecycle states, stale heartbeat detection, `last_poll_age_sec`).
-  - **Issue B (Scheduler Worker):** `core/scheduler_worker.py` + atomic `status='firing'` claim in `core/scheduler.py` + FastAPI lifespan startup/shutdown + `GET /api/scheduler/status` & `POST /api/reminders`.
-  - **MCP `stdio` Server:** `mcp_server/server.py` (16 narrow typed tools, zero shell/FS/cred/approval tools, real spawned child-process JSON-RPC 2.0 test).
-  - **Agent & CUA Boundaries:** `core/delegation_guard.py`, `adapters/{hermes_adapter,openclaw_adapter,external_cua}.py`, `scripts/raj_pc_discover_agents.ps1`.
-  - **Real Playwright Browser Automation:** `adapters/browser_playwright.py` + `tests/fixtures/qa_site.html` (pre-installed `chromium-1148`, isolated context, untrusted page flagging).
-  - **Advanced Native Windows Automation:** `adapters/native_windows.py` (`get_foreground_window_info`, `run_qa_editor_marker_flow` with focus-change abort guard).
-  - **Real Research Backend:** `research/service.py` (RSS/Atom + explicit approved URLs, DOCTYPE/ENTITY block, SSRF/redirect IP guard, dedup) wired into `research-brief` & `POST /api/research/fetch`.
-  - **Workflows A–G & Regression:** Verified end-to-end (exact counts recorded in `docs/PHASE_5_TEST_REPORT.md`).
-- **Remaining External Blockers (Honest):**
-  - Physical RAJ PC offline (cross-machine E2E pending)
-  - Live Cloud AI calls (`GROQ`/`OPENROUTER` keys absent; `GEMINI` authorized free-tier model unconfirmed; zero paid spend allowed)
-  - Live Telegram polling (credentials absent; single-receiver opt-in only)
-  - `Hermes`, `OpenClaw`, `OpenSky`, `NOCA`, `NemoClaw`, `OpenShell`, `mcp` PyPI SDK, `pywinauto`, `defusedxml` not installed on Laptop
+- **Version:** `v0.5.1` (Production Hardening)
+- **Completed Prompt 06A Milestones:**
+  - **SQLite Pool Cross-Thread Leak Fixed:** Rewrote `core/sqlite_pool.py` (thread-ID ownership, per-entry `RLock`, generation tracking, rollback before close, loud error collection, `is_closed`/`reopen()`). Original repro now raises `ProgrammingError` on old worker handle and `RuntimeError` on post-close `get()`; zero `WinError 32` cleanup leaks.
+  - **Real External Windows UI Automation:** Added `adapters/windows_uia.py` controlling an EMPTY external Win32 `Edit` process via real COM `IUIAutomation` `ValuePattern` (zero self-writing target, cross-verified readback, cancel & focus-change guards). Old Tkinter flow relabeled `fixture_self_test`.
+  - **Official MCP SDK `2.4.1` Interop Verified:** Isolated QA venv on `D:` ran official `mcp.ClientSession` against `mcp_server/server.py` (16 tools, `TaskJournal` correlation, error handling, clean shutdown).
+  - **Honest Capability Audit:** Updated `core/skill_registry.py` + `GET /api/skills` (`local_ready_count` + `full_capability_ready_count`), wrote `docs/CAPABILITY_MATRIX.md`.
+  - **Document Intelligence Upgraded:** Fixed ISO-date `_ARITH_RE` bug (`2026-12-31` no longer evaluates as `2014`), added heading/paragraph grouping, DOCX tables, XLSX row refs, JSON key sections, conflicting-date flagging, exact quotes, and multi-doc isolation.
+  - **Historical Memory Compatibility:** All 5 backup DBs verified read-only (`?mode=ro`, `RO_WRITE_BLOCKED: True`, all 5 FTS5 tables present) with zero personal content read; added `config/memory_paths.example.yaml`.
+  - **Cloud Provider Full `/api/chat` Path Fixed:** Wired `cloud_route` into `/api/chat` & `/api/chat/stream` + multi-turn history; created `scripts/configure_provider.py` (hidden `getpass`).
+  - **Telegram Full 15-Command Mock Receiver Test:** Fixed hardcoded `v0.3.0` version string and honest `/skills` summary; verified all 15 commands + bot suffix + dup + unauth + unknown + `/stop`.
+  - **Desktop Source Recovery:** Found complete React/Electron snapshots in `D:\Agent anti\build\backups\`; wrote `docs/DESKTOP_RECOVERY_REPORT.md`.
+  - **RAJ PC Preflight:** Created `scripts/raj_pc_preflight.ps1` + `scripts/raj_pc_setup_launcher.ps1` (`DryRun` verified read-only).

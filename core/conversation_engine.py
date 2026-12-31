@@ -255,20 +255,27 @@ class ConversationEngine:
             reply = format_response(self._capabilities_reply(), single_word=route.single_word_requested)
             provenance = "jarvis_core"
 
-        # 9. Honest capability boundaries for deferred tool categories
-        elif route.category in {RouteCategory.BROWSER, RouteCategory.COMPUTER_USE, RouteCategory.SCHEDULE, RouteCategory.RESEARCH, RouteCategory.CODING}:
+        # 9. Honest capability boundaries for deferred tool categories when cloud chat is not opted in
+        elif route.category in {RouteCategory.BROWSER, RouteCategory.COMPUTER_USE, RouteCategory.SCHEDULE, RouteCategory.RESEARCH, RouteCategory.CODING} and not (allow_cloud_chat and self.provider_registry is not None and cloud_route):
             reply = (
-                f"Sir, '{route.category.value}' category ke liye live external adapter "
-                "abhi v0.3.0 mein connected nahi hai (no fake execution). "
-                "Phase 4 mein approved adapters connect honge."
+                f"Sir, '{route.category.value}' category ke liye direct live chat tool dispatch "
+                "yahan wired nahi hai (no fake execution). Approved endpoints/MCP tools use karein."
             )
             ok = False
             provenance = "capability_boundary"
 
         # 10. Optional authorized Cloud AI conversation (only when explicitly enabled!)
         elif allow_cloud_chat and self.provider_registry is not None and cloud_route:
+            prior = self.conversations.get_messages(actor_ref=actor.actor_ref, conversation_id=cid, limit=8)
+            history_msgs = [
+                {"role": ("assistant" if m["role"] == "assistant" else "user"), "content": m["content"]}
+                for m in prior
+                if m.get("content")
+            ]
+            if not history_msgs or history_msgs[-1]["content"] != clean_text:
+                history_msgs.append({"role": "user", "content": clean_text})
             req = ProviderRequest(
-                messages=[{"role": "user", "content": clean_text}],
+                messages=history_msgs[-8:],
                 system_prompt=self.soul_prompt,
                 contains_private_context=False,
             )

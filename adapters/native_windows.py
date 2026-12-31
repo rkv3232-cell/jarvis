@@ -113,6 +113,7 @@ class NativeWindowsAdapter(BaseAdapter):
             "read_qa_file",
             "get_foreground_window_info",
             "run_qa_editor_marker_flow",
+            "run_external_qa_editor_flow",
         }
     )
 
@@ -482,10 +483,10 @@ class NativeWindowsAdapter(BaseAdapter):
         wait_sec: float = 6.0,
         simulate_focus_change: bool = False,
     ) -> tuple[dict[str, Any], VerificationEvidence]:
-        """Launch a dedicated isolated QA editor window, enter marker, verify readback & close ONLY QA window.
+        """[FIXTURE SELF-TEST] Launch a dedicated isolated Tkinter QA editor window that writes its own marker.
 
-        NEVER types into pre-existing user apps, browsers, chats, or terminals.
-        Aborts cleanly if foreground window drifts unexpectedly (human takeover guard).
+        NOTE: This validates only the fixture harness — NOT external UI automation.
+        Use `run_external_qa_editor_flow()` (adapters/windows_uia.py) for real external control verification.
         """
         import sys
         import json as _json
@@ -663,6 +664,18 @@ class NativeWindowsAdapter(BaseAdapter):
             elif act == "run_qa_editor_marker_flow":
                 out, ev = self.run_qa_editor_marker_flow(
                     str(params.get("marker", "JARVIS_QA_MARKER")),
+                    wait_sec=min(timeout_sec, 10.0),
+                    simulate_focus_change=bool(params.get("simulate_focus_change", False)),
+                )
+                out["fixture_self_test"] = True
+                out["evidence"] = ev.model_dump(mode="json")
+                ok = bool(out.get("ok"))
+            elif act == "run_external_qa_editor_flow":
+                from adapters.windows_uia import run_external_qa_editor_flow
+
+                out, ev = run_external_qa_editor_flow(
+                    marker=params.get("marker"),
+                    device_id=self.device_id,
                     wait_sec=min(timeout_sec, 10.0),
                     simulate_focus_change=bool(params.get("simulate_focus_change", False)),
                 )

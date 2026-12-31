@@ -31,6 +31,7 @@ class TelegramChannelAdapter:
         stale_update_sec: int = 300,
         explicit_save_dir: Optional[Path] = None,
         status_store: Optional[TelegramStatusStore] = None,
+        core_version: str = "0.5.1",
     ) -> None:
         self.engine = engine
         self.auth = auth
@@ -38,6 +39,7 @@ class TelegramChannelAdapter:
         self.status_store = status_store
         self.stale_update_sec = stale_update_sec
         self.explicit_save_dir = explicit_save_dir
+        self.core_version = core_version
         self._target_by_chat: dict[str, TargetDevice] = {}
 
     def status(self) -> dict[str, Any]:
@@ -149,7 +151,7 @@ class TelegramChannelAdapter:
                 self._target_by_chat[chat_id] = TargetDevice.AUTO
                 return {"ok": True, "command": "/auto", "messages": ["Sir, default target ab AUTO hai."]}
             if parsed.command == "/version":
-                return {"ok": True, "command": "/version", "messages": ["Sir, JARVIS Core v0.3.0 (PC-first PRD v1.0)."]}
+                return {"ok": True, "command": "/version", "messages": [f"Sir, JARVIS Core v{self.core_version} (PC-first PRD v1.0)."]}
             if parsed.command == "/devices":
                 devs = self.engine.orchestrator.devices.list_devices()
                 lines = [f"• {d.display_name} ({d.device_class.value}): {d.connection_state().value}" for d in devs]
@@ -189,7 +191,12 @@ class TelegramChannelAdapter:
             if parsed.command == "/skills":
                 sts = self.engine.orchestrator.skills.list_statuses()
                 bound = [s.name for s in sts if s.handler_registered]
-                return {"ok": True, "command": "/skills", "messages": [f"Skills: {len(bound)}/{len(sts)} runtime-bound ({', '.join(bound)})."]}
+                full_ready = sum(1 for s in sts if s.full_capability_ready)
+                return {
+                    "ok": True,
+                    "command": "/skills",
+                    "messages": [f"Skills: {len(bound)}/{len(sts)} registered, {full_ready}/{len(sts)} full-capability ready ({', '.join(bound)})."],
+                }
             if parsed.command == "/providers":
                 if self.engine.provider_registry is None:
                     return {"ok": True, "command": "/providers", "messages": ["Sir, cloud providers unconfigured hain (local deterministic mode)."]}

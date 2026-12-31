@@ -32,3 +32,11 @@
 - **Research Backend:** Added `research/service.py` (RSS/Atom + approved URLs, DOCTYPE/ENTITY & SSRF/redirect guards, dedup), wired into `research-brief` & `POST /api/research/fetch`.
 - **Verification & Benchmark:** `49/49 PASS` (`16+11+8+6+8`, `0 FAIL`, `0 SKIPPED`), `11/11` `.ps1` scripts `PARSE_ERRORS=0`. Warm `n=30`: `/health` median `1.56 ms`, `/api/commands` median `6.05 ms`, `/api/chat` median `6.42 ms`, RSS `55.35 MB`.
 - **Next Step:** Phase 6 on physical RAJ PC (`docs/NEXT_PHASE.md`).
+
+## 2026-12-31 — Night Agent (Laptop) — Prompt 06A (`v0.5.1` Production Hardening)
+- **SQLite Pool Leak Fixed:** Rewrote `core/sqlite_pool.py` (thread-ID ownership, per-entry `RLock`, generation tracking, rollback before close, loud errors, `is_closed`/`reopen()`). Original repro now raises `ProgrammingError`/`RuntimeError` and clears Windows `WinError 32`.
+- **Real External Windows UIA:** Added `adapters/windows_uia.py` controlling an empty external Win32 `Edit` process via COM `IUIAutomation` `ValuePattern` (zero self-writing target, cross-verified readback, cancel & focus-change guards). Old Tkinter flow relabeled `fixture_self_test=True`.
+- **Official MCP SDK `2.4.1` Interop:** Installed `mcp 2.4.1` in isolated QA venv on `D:` (leaving `C:` untouched); verified live `ClientSession` handshake, 16 tools, `TaskJournal` correlation, error handling, and clean shutdown.
+- **Skills, Docs, Memory, Providers, Telegram:** Honest capability matrix (`10` local / `7` `full_capability_ready`); fixed ISO-date `_ARITH_RE` bug + headings/tables/conflict detection in `documents/`; verified all 5 backup DB schemas read-only (`RO_WRITE_BLOCKED: True`, zero data dumped); fixed `/api/chat` & `/api/chat/stream` `cloud_route` wiring + added `scripts/configure_provider.py`; verified all 15 Telegram commands via mock receiver (`v0.5.1`); documented recovered desktop snapshots (`docs/DESKTOP_RECOVERY_REPORT.md`); added `scripts/raj_pc_preflight.ps1` + `scripts/raj_pc_setup_launcher.ps1`.
+- **Verification & Benchmark:** **`57/57 PASS`** (`0 FAIL, 0 SKIPPED`), **`13/13` `.ps1` `PARSE_ERRORS=0`**, startup `288.61 ms`, shutdown `31.12 ms`, RSS `55.66 MB`, zero `WinError 32`.
+- **Next Step:** Phase 6B live RAJ PC deployment (`docs/NEXT_PHASE.md`).

@@ -1,10 +1,10 @@
-"""Runtime Skill Registry binding real handlers for all 10 skills with HONEST status flags.
+"""Runtime Skill Registry binding real handlers for all 10 skills with HONEST capability scope.
 
-Honesty distinction (v0.4.0):
-- 9 skills are runtime_ready (pure local deterministic / verified handlers).
-- 1 skill (`research-brief`) has a registered handler but reports `blocked=True`
-  (`RESEARCH_BACKEND_UNCONFIGURED`) until an approved live search backend is configured.
-  It NEVER fabricates search results.
+Honesty audit (v0.5.1):
+- Separates metadata validity, handler registration, local execution verification,
+  external prerequisite requirement/configuration, supported operations, missing
+  capabilities, and `full_capability_ready`.
+- Never claims "10/10 fully working" when external prerequisites are absent.
 """
 
 from __future__ import annotations
@@ -53,6 +53,13 @@ class RegisteredSkillStatus:
     last_verified_result: Optional[str] = None
     notes: str = ""
     errors: list[str] = field(default_factory=list)
+    scope: str = "local_only"
+    local_verified: bool = False
+    external_dependency_required: bool = False
+    external_dependency_configured: bool = False
+    full_capability_ready: bool = False
+    supported_operations: list[str] = field(default_factory=list)
+    missing_capabilities: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -69,6 +76,13 @@ class RegisteredSkillStatus:
             "last_verified_result": self.last_verified_result,
             "notes": self.notes,
             "errors": self.errors,
+            "scope": self.scope,
+            "local_verified": self.local_verified,
+            "external_dependency_required": self.external_dependency_required,
+            "external_dependency_configured": self.external_dependency_configured,
+            "full_capability_ready": self.full_capability_ready,
+            "supported_operations": self.supported_operations,
+            "missing_capabilities": self.missing_capabilities,
         }
 
 
@@ -331,6 +345,88 @@ class SkillRegistry:
         ev = VerificationEvidence(evidence_type="git_readback", verified_by="coding_assistant_handler", passed=ok, summary=f"git status exit={proc.returncode} changed={len(lines)}.")
         return {"ok": ok, "changed_count": len(lines), "lines": lines[:30]}, ev
 
+    def _capability_meta(self, name: str) -> dict[str, Any]:
+        cloud_key_ok = any(
+            bool(os.environ.get(k, "").strip())
+            for k in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY")
+        )
+        search_key_ok = bool(os.environ.get("TAVILY_API_KEY", "").strip())
+        hist_db_ok = bool(os.environ.get("CHATGPT_HISTORY_DB", "").strip())
+
+        meta: dict[str, dict[str, Any]] = {
+            "system-doctor": {
+                "scope": "local_only",
+                "ext_req": False,
+                "ext_cfg": True,
+                "ops": ["telemetry_snapshot", "routing_config_check", "skill_registry_summary"],
+                "missing": [],
+            },
+            "safe-pc-ops": {
+                "scope": "local_allowlisted",
+                "ext_req": False,
+                "ext_cfg": (os.name == "nt"),
+                "ops": ["get_system_time", "get_cpu_usage", "get_ram_usage", "get_disk_summary", "get_battery_state", "list_running_windows", "check_app_running", "launch_calculator", "launch_qa_notepad", "write_qa_file", "read_qa_file", "get_foreground_window_info", "run_external_qa_editor_flow"],
+                "missing": ["volume_control", "wallpaper_set", "arbitrary_app_launch", "unrestricted_gui_macro"],
+            },
+            "quality-assurance": {
+                "scope": "local_only",
+                "ext_req": False,
+                "ext_cfg": True,
+                "ops": ["config_presence_check", "skill_frontmatter_check", "windows_adapter_probe"],
+                "missing": ["remote_pc_live_e2e"],
+            },
+            "memory-recall": {
+                "scope": "local_plus_optional_historical_db",
+                "ext_req": False,
+                "ext_cfg": hist_db_ok,
+                "ops": ["app_memory_fts5_search", "historical_chatgpt_ro_search"],
+                "missing": ([] if hist_db_ok else ["historical_db_env_unconfigured"]),
+            },
+            "document-reader": {
+                "scope": "local_keyword_retrieval",
+                "ext_req": False,
+                "ext_cfg": True,
+                "ops": ["extract_7_formats", "heading_paragraph_split", "table_row_refs", "conflict_date_flag", "exact_quote_qa"],
+                "missing": ["scanned_pdf_ocr", "cloud_semantic_qa"],
+            },
+            "daily-briefing": {
+                "scope": "local_telemetry_and_reminders",
+                "ext_req": False,
+                "ext_cfg": True,
+                "ops": ["current_utc_timestamp", "live_cpu_ram", "sqlite_reminders_list"],
+                "missing": ["weather_api", "news_feed", "calendar_sync"],
+            },
+            "research-brief": {
+                "scope": "rss_url_only",
+                "ext_req": True,
+                "ext_cfg": search_key_ok,
+                "ops": ["public_rss_atom_fetch", "approved_url_extract", "ssrf_xxe_guards"],
+                "missing": ([] if search_key_ok else ["general_web_keyword_search"]),
+            },
+            "study-helper": {
+                "scope": "static_predefined_plus_optional_cloud",
+                "ext_req": True,
+                "ext_cfg": cloud_key_ok,
+                "ops": ["3_predefined_topics_om_ohm_pythagoras"],
+                "missing": ([] if cloud_key_ok else ["general_syllabus_ai_tutor"]),
+            },
+            "raj-video-lab": {
+                "scope": "draft_only",
+                "ext_req": True,
+                "ext_cfg": False,
+                "ops": ["client_reply_draft", "owner_confirm_placeholders"],
+                "missing": ["approved_external_send_channel", "pricing_sheet_binding"],
+            },
+            "coding-assistant": {
+                "scope": "read_only_limited",
+                "ext_req": False,
+                "ext_cfg": True,
+                "ops": ["git_status"],
+                "missing": ["file_edit", "git_diff", "pytest_runner", "cloud_code_review"],
+            },
+        }
+        return meta.get(name, {"scope": "unknown", "ext_req": True, "ext_cfg": False, "ops": [], "missing": ["unclassified"]})
+
     def list_statuses(self) -> list[RegisteredSkillStatus]:
         statuses: list[RegisteredSkillStatus] = []
         for name in sorted(self._reports.keys()):
@@ -340,6 +436,19 @@ class SkillRegistry:
             blocked = has_handler and not deps_ok
             runtime_ready = rep.valid and has_handler and deps_ok and not blocked
             last_ver = self._live_verified.get(name)
+            cm = self._capability_meta(name)
+            ext_req = bool(cm["ext_req"])
+            ext_cfg = bool(cm["ext_cfg"])
+            full_ready = runtime_ready and ((not ext_req) or ext_cfg)
+            notes = (
+                "Dependency blocked — backend not configured."
+                if blocked
+                else (
+                    f"Local scope '{cm['scope']}' ready (external prerequisite missing)."
+                    if (runtime_ready and not full_ready)
+                    else "Runtime handler bound and ready within documented scope."
+                )
+            )
             statuses.append(
                 RegisteredSkillStatus(
                     name=name,
@@ -353,12 +462,15 @@ class SkillRegistry:
                     disabled=False,
                     blocked=blocked,
                     last_verified_result=last_ver,
-                    notes=(
-                        "Dependency blocked — backend not configured."
-                        if blocked
-                        else "Runtime handler bound and ready."
-                    ),
+                    notes=notes,
                     errors=list(rep.errors),
+                    scope=str(cm["scope"]),
+                    local_verified=runtime_ready,
+                    external_dependency_required=ext_req,
+                    external_dependency_configured=ext_cfg,
+                    full_capability_ready=full_ready,
+                    supported_operations=list(cm["ops"]),
+                    missing_capabilities=list(cm["missing"]),
                 )
             )
         return statuses

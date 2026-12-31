@@ -1,0 +1,30 @@
+# Portable historical memory path configuration template for RAJ PC / Laptop.
+# Copy outside Git tracking (or export env vars) — NEVER commit real DBs or secrets.
+# All historical databases are strictly read-only (`?mode=ro`, `PRAGMA query_only = ON`).
+
+historical_readonly_dbs:
+  chatgpt_history:
+    env_var: CHATGPT_HISTORY_DB
+    expected_fts5_table: messages_fts
+    mode: ro
+  jarvis_memory:
+    env_var: JARVIS_LEGACY_MEMORY_DB
+    expected_fts5_table: rag_chunks_fts
+    mode: ro
+  agent_registry:
+    env_var: JARVIS_AGENT_REGISTRY_DB
+    expected_fts5_table: agents_fts
+    mode: ro
+  instant_search:
+    env_var: JARVIS_INSTANT_SEARCH_DB
+    expected_fts5_table: docs_fts
+    mode: ro
+  second_brain:
+    env_var: JARVIS_SECOND_BRAIN_DB
+    expected_fts5_table: chunks_fts
+    mode: ro
+
+migration_policy:
+  auto_migrate: false
+  backup_required_before_change: true
+  write_allowed_on_legacy_dbs: false

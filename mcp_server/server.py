@@ -44,7 +44,7 @@ from memory.historical_search import search_historical_readonly
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "jarvis-core-mcp"
-SERVER_VERSION = "0.5.0"
+SERVER_VERSION = "0.5.1"
 
 
 def build_tool_definitions() -> list[dict[str, Any]]:
