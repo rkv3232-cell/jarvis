@@ -1,16 +1,18 @@
-# Next Engineering Phase (Phase 2 — Vertical Slice & RAJ PC Manifest)
+# Next Engineering Phase (Phase 3 — Live Channels, Cloud Router & Adapter Evaluation)
 
-## Goal
-Move from **verified Phase 0 + Phase 1 Foundation** to the **first real working end-to-end vertical slice** defined in `JARVIS_PC_FIRST_PRD.md` Section 1 & Section 14.
+## Already Working Today (Prompt 02 Complete)
+- Durable SQLite `TaskJournal` (15 states, schema v1, WAL, atomic claims, restart recovery, cross-process idempotency).
+- Executable FastAPI Core (`core/api.py`) with fail-closed auth (`401` before `422`), `/health`, `/ready`, scoped `/ws/tasks`, `start_brain.ps1` / `stop_brain.ps1`.
+- Persistent `DeviceRegistry` (`15s/45s` heartbeat, session checks, strict no-fallback targeting) + `devices/laptop_node.py`.
+- Safe allowlisted `NativeWindowsAdapter` (real Calculator `process_window` verification, telemetry, sanitized windows, QA file SHA-256).
+- Hinglish/Hindi/English deterministic `CommandOrchestrator`.
+- `3/10` executable skills (`system-doctor`, `safe-pc-ops`, `quality-assurance`).
+- Isolated `AppMemoryStore` + read-only historical `scripts/memory_search.py`.
 
-## Ordered Steps
-1. **RAJ PC Phase 0 Manifest:** Run `.\scripts\doctor.ps1` on RAJ PC (`E:\raj verma\Raj Projects\Jarvis`), confirm GPU/disk/Docker/WSL2, and inspect any existing `jarvis-unified-brain`, `opensky`, `open-skydive`, `hermes-agent`, `openclaw`, `NOCA`, and `NemoClaw` checkouts.
-2. **Persistent SQLite Task Journal:** Upgrade `core/task_controller.py` to persist task states, idempotency keys, approvals, and evidence across restarts (keeping existing production DBs untouched).
-3. **Native Windows Adapter (`adapters/native_windows.py`):** Implement allowlisted app launch (`Calculator`, `Notepad`) with `pywinauto`/Win32 independent process + visible window verification (`B01`/`B02` regression tests).
-4. **Device Node & Offline Contract:** Wire paired `PC` / `LAPTOP` heartbeats (`15s` / stale `45s`) so PC-offline explicitly blocks/waits without silent fallback.
-5. **Single Telegram Receiver Adapter:** Deterministic `/start`, `/help`, `/status`, `/tasks`, `/cancel` (`B05`) + owner chat allowlist fail-closed auth.
-6. **File Q&A Slice:** Local TXT/MD/CSV extraction (`FR-07`) with path validation and synthetic unique marker tests.
-7. **Phase 3 Evaluation:** Head-to-head comparison of `Hermes Agent`, `OpenClaw`, `OpenSky`, and `NVIDIA NOCA` using the 100-point rubric before enabling any adapter.
-
-## Open Decision Required From Owner
-- If RAJ PC stays off frequently at night, decide whether PC-hosted Telegram is acceptable for v1.0 or if a separate lightweight always-on gateway is needed later.
+## Next Steps (Phase 3)
+1. **RAJ PC Verification:** Pull `main` on `E:\raj verma\Raj Projects\Jarvis`, run `doctor.ps1`, both pytest suites, and live `start_brain.ps1` + Calculator proof.
+2. **Single Owner-Only Telegram Receiver:** Implement deterministic `/start`, `/help`, `/status`, `/tasks`, `/cancel` (`B05`) + TXT/MD/CSV document Q&A (`FR-07`) with owner allowlist fail-closed auth.
+3. **Cloud Provider Execution Wire-Up:** Attach live HTTP clients inside `ModelRouter` for approved free-tier `Groq` / `OpenRouter` / valid `Gemini` keys (keeping paid disabled by default and zero local models).
+4. **Remote Device Mesh Transport:** Authenticated WebSocket/private-network node link between Laptop and RAJ PC (Tailscale or private LAN) so Laptop HUD dispatches directly to PC.
+5. **100-Point Adapter Evaluation:** Benchmark `Hermes Agent`, `OpenClaw`, `OpenSky`, and `NVIDIA NOCA` on isolated RAJ PC tests before binding any adapter.
+6. **Bind Remaining Skills:** Gradually attach real handlers for `memory-recall`, `document-reader`, `daily-briefing`, `research-brief`, `coding-assistant`, `raj-video-lab`, and `study-helper`.

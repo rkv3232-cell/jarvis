@@ -1,43 +1,49 @@
-# Architecture — J.A.R.V.I.S. PC-First v1.0
+# Architecture — J.A.R.V.I.S. PC-First Core (v0.2.0)
 
-> Grounded in [JARVIS_PC_FIRST_PRD.md](JARVIS_PC_FIRST_PRD.md). Compatible ideas from `TRIO_ARCHITECTURE_PLAN.md` are retained behind replaceable adapter boundaries.
+> Grounded in [JARVIS_PC_FIRST_PRD.md](JARVIS_PC_FIRST_PRD.md) v1.0. Updated after Prompt 02 executable Core implementation.
 
-## Core Control Plane Flow
+## Core Execution Pipeline
 ```text
-Desktop HUD / Laptop / Owner-only Telegram / Push-to-Talk
-                        |
-          Channel Adapter + Identity Check
-                        |
-          RAJ PC — JARVIS Core (Authoritative)
-                        |
-     TaskController (idempotency + exact device target)
-                        |
-          PolicyEngine (L1 / L2 / L3 bound / L4 blocked)
-                        |
-     +------------------+------------------+
-     |                  |                  |
-ModelRouter         Memory Search     Adapters (Replaceable)
-(Cloud-first)       (SQLite RO)       Hermes / OpenClaw / NOCA /
-                                      Native Win / Playwright / MCP
-     |                  |                  |
-     +------------------+------------------+
-                        |
-       Independent Verifier (Proof Required)
-                        |
-          Completed | Unverified | Failed | Cancelled
+Desktop HUD / CLI / Future Telegram Adapter
+                     |
+            core/api.py (FastAPI)
+       Bearer Auth (fail-closed) + Req ID
+                     |
+          core/orchestrator.py
+   Input Validation -> Deterministic Intent
+                     |
+      core/task_journal.py + idempotency.py
+    (SQLite WAL, schema v1, BEGIN IMMEDIATE)
+                     |
+    core/policy_engine.py (L1..L4, no bypass)
+                     |
+   devices/target_resolver.py (no fallback)
+                     |
+   +-----------------+-----------------+
+   |                 |                 |
+SkillRegistry   NativeWindows     Planned Adapters
+(3/10 bound)    Adapter (typed)   (Hermes/OpenClaw/NOCA/...)
+   |                 |                 |
+   +-----------------+-----------------+
+                     |
+     Independent Verification Evidence
+                     |
+  COMPLETED | UNVERIFIED | FAILED | CANCELLED
 ```
 
-## Implemented Foundation Modules (`core/` & `adapters/`)
-- `core/contracts.py` — Shared typed Pydantic models (`IncomingCommand`, `UserIdentity`, `DeviceIdentity`, `IntentClassification`, `ExecutionPlan`, `ApprovalGrant`, `PermissionDecision`, `ToolResult`, `VerificationEvidence`, `TaskState`, `StructuredError`, `ProviderHealth`).
-- `core/policy_engine.py` — Deterministic L1–L4 authorization gate + `redact_secrets()` + prompt-injection detector. Rejects bare `confirmed=True`, protects Aadhaar UCL and production DB writes, keeps camera `OFF` and voice cloning `ON HOLD`.
-- `core/task_controller.py` — Single authoritative task state machine with SHA-256 payload idempotency, strict no-silent-fallback device targeting, immediate cancellation, and verifier-only `COMPLETED` gate (forbids LLM/agent self-certification).
-- `core/model_router.py` — Cloud-first YAML config loader and health/cooldown router. Enforces `no_local_models: true`, `free_first: true`, `paid_usage_enabled: false` by default, rate-limit cooldown, and zero secret printing.
-- `core/skill_loader.py` — `SKILL.md` frontmatter and required-section validator. Explicitly keeps `executable=False` until bound to a live verified runtime tool.
-- `adapters/base.py` — Abstract adapter contract + `PlannedAdapter` honest placeholder refusing fake execution.
-
-## Conflict-Free Rules
-1. **One Telegram Receiver:** Never run two active bots/gateways with the same `TELEGRAM_BOT_TOKEN`.
-2. **One Authoritative Task Controller:** Adapters propose/execute; only JARVIS Core approves policy and verifies completion.
-3. **One Memory Source of Truth:** Existing SQLite DBs remain read-only from helper scripts until explicit migration backup + approval.
-4. **Cloud-First, Zero Local AI Models (v1.0):** No Ollama, local LLM, local OCR, local embeddings, or local voice models downloaded/run.
-5. **No Silent Cross-Device Fallback:** `PC` offline does not silently execute on `LAPTOP`.
+## Module Ownership
+- **`core/contracts.py`** — Shared Pydantic models.
+- **`core/policy_engine.py`** — Deterministic L1–L4 gates, `redact_secrets()`, prompt-injection guard.
+- **`core/idempotency.py`** — SHA-256 semantic payload hashing & persistent lookup.
+- **`core/task_journal.py`** — Transactional SQLite task/event store, finite-state validator, atomic queue claim, expiry.
+- **`core/task_recovery.py`** — Safe crash/restart reconciliation (never auto-repeats side effects).
+- **`core/task_controller.py`** — Retained lightweight foundation controller (keeps Phase 1 tests passing).
+- **`core/model_router.py`** — Cloud-first config loader (`no_local_models=True`, `paid_usage_enabled=False`, cooldowns).
+- **`core/skill_loader.py`** — Static `SKILL.md` validator (`executable=False`).
+- **`core/skill_registry.py`** — Runtime handler registry (`3/10` bound: `system-doctor`, `safe-pc-ops`, `quality-assurance`).
+- **`core/orchestrator.py`** — Hinglish/Hindi/English deterministic router + full verified pipeline.
+- **`core/api.py`** — Runnable FastAPI server + scoped WebSocket `/ws/tasks`.
+- **`devices/*`** — SQLite device registry, `15s/45s` heartbeat monitor, strict target resolver, node protocol, `laptop_node.py`.
+- **`adapters/native_windows.py`** — Typed allowlisted Windows telemetry, sanitized window list, QA file SHA-256 ops, verified Calculator & QA Notepad launches.
+- **`memory/app_memory.py`** — Isolated application-owned SQLite FTS5 memory store (separate from backup DBs).
+- **`scripts/*`** — `setup_check.ps1`, `health_check.py`, `memory_search.py`, `doctor.ps1`, `start_brain.ps1`, `stop_brain.ps1`.

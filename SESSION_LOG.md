@@ -6,48 +6,37 @@
 
 ## 2026-12-31 — Day Agent (Main PC)
 - **Verified PC Specs:** Intel Core i9-14900K, 31.77 GB RAM, Intel(R) UHD Graphics (no dedicated GPU), Windows 11 Pro, `E:` 132.34 GB free.
-- **Cloned 4 Official Repos into `E:\raj verma\Raj Projects\Jarvis`:**
-  - `hermes-agent/` (`NousResearch/hermes-agent`)
-  - `openclaw/` (`openclaw/openclaw`)
-  - `NOCA/` (`NVIDIA/NOCA`)
-  - `NemoClaw/` (`NVIDIA/NemoClaw`)
-- **Security Catch:** Skipped `bytedance/UI-TARS-desktop` (archived Nov 9, 2026 / 404 on GitHub; CVE-2026-81735 CVSS 10.0). Replaced with `NVIDIA/NOCA` + `NVIDIA/NemoClaw`.
-- **Created Handoff & Repo Setup:**
-  - `TRIO_ARCHITECTURE_PLAN.md`
-  - `HANDOFF_FOR_NIGHT_AGENT.md`
-  - `.gitignore` (excludes all 4 upstream repos, secrets, `.env`, `.db`)
-  - `.env.example` (safe placeholder keys)
-  - `SESSION_LOG.md`
-  - Directories: `config/`, `skills/`, `scripts/`
-- **Next Step (Night Agent — Laptop):** Read `HANDOFF_FOR_NIGHT_AGENT.md` and build whatever RAJ asks tonight inside `config/`, `skills/`, `scripts/`, or `docs/`. Log changes below before finishing.
-- **Next Step (Morning Agent — Main PC, 1 Jan):** Pull/sync night changes, check WSL2 + Docker + Node + Python, then start Step 1 (`hermes-agent` setup) → Step 2 (`openclaw`) → Step 3 (`NemoClaw` + `NOCA`).
+- **Cloned 4 Official Repos into `E:\raj verma\Raj Projects\Jarvis`:** `hermes-agent/`, `openclaw/`, `NOCA/`, `NemoClaw/`.
+- **Security Catch:** Skipped `bytedance/UI-TARS-desktop` (archived Nov 9, 2026; CVE-2026-81735). Replaced with `NVIDIA/NOCA` + `NVIDIA/NemoClaw`.
+- **Created Handoff & Repo Setup:** `TRIO_ARCHITECTURE_PLAN.md`, `HANDOFF_FOR_NIGHT_AGENT.md`, `.gitignore`, `.env.example`, `SESSION_LOG.md`.
 
 ---
 
-## 2026-12-31 — Night Agent (Laptop) — Phase 0 + Phase 1 Foundation
-- **Repo Verified:** Cloned `https://github.com/rkv3232-cell/jarvis.git` into `D:\Agent anti\jarvis` (`main`, base commit `b701590`).
-- **Primary Spec Adopted:** Saved `docs/JARVIS_PC_FIRST_PRD.md` (v1.0) — strictly cloud-first (**no local AI models** in v1.0), single Telegram receiver, verifier-only `COMPLETED`, L1–L4 safety gates.
-- **Implemented Working Foundation Code:**
-  - `core/` (`__init__.py`, `contracts.py`, `policy_engine.py`, `task_controller.py`, `model_router.py`, `skill_loader.py`)
-  - `adapters/` (`__init__.py`, `base.py` — 10 honest planned/not_connected/not_configured boundaries)
-- **Created Configs, Templates & 10 Skills:**
-  - `config/SOUL.md`, `config/safety_policy.md`, `config/model_routing.yaml`
-  - Templates: `config/hermes_mcp.yaml.template`, `config/openclaw_gateway.yaml.template`, `config/noca_cloud_profile.yaml.template`, `config/opensky.yaml.template`, `config/skydive.yaml.template`, `config/devices.yaml.template`, `.env.example`
-  - Hardened `.gitignore`
-  - 10 validated `skills/*/SKILL.md` specifications (`executable: false` honestly declared)
-- **Created Portable Scripts:**
-  - `scripts/setup_check.ps1` (read-only)
-  - `scripts/health_check.py` (structured JSON)
-  - `scripts/memory_search.py` (read-only SQLite FTS5 URI + redaction)
-  - `scripts/doctor.ps1` (single diagnostic entry point)
-- **Created Tests & Documentation:**
-  - `tests/test_foundation.py` (`16 passed, 0 failed, 0 skipped` in `3.32s`)
-  - `README.md`, `docs/ARCHITECTURE.md`, `docs/EXISTING_SYSTEM_MAP.md`, `docs/REPOSITORY_EVALUATION.md`, `docs/RAJ_PC_SETUP.md`, `docs/FOUNDATION_TEST_REPORT.md`, `docs/NEXT_PHASE.md`
-- **Verification Evidence:** `py_compile` exit `0`; `pytest` exit `0` (`16/16`); PowerShell parser `0` errors; `scripts/doctor.ps1` exit `0` (`Status: READY`, `no_local_models: true`, `10/10` valid skills).
-- **Next Step for Morning Agent (RAJ PC):**
-  1. Run `git pull origin main` in `E:\raj verma\Raj Projects\Jarvis`
-  2. Run `.\scripts\doctor.ps1` and `python -m pytest -v tests/test_foundation.py`
-  3. Confirm GPU/WSL2/Docker/existing repos and decide PC-off Telegram availability before starting Phase 2 (`docs/NEXT_PHASE.md`).
+## 2026-12-31 — Night Agent (Laptop) — Phase 0 + Phase 1 Foundation (`ddf82ec`)
+- Adopted `docs/JARVIS_PC_FIRST_PRD.md` (v1.0 — cloud-first, no local AI models).
+- Implemented `core/` contracts, `policy_engine.py`, `task_controller.py`, `model_router.py`, `skill_loader.py`, `adapters/base.py`, configs/templates, 10 `SKILL.md` specs, portable scripts (`setup_check.ps1`, `health_check.py`, `memory_search.py`, `doctor.ps1`).
+- Verified `16/16` isolated pytest passing and `doctor.ps1` `READY`.
+
+---
+
+## 2026-12-31 — Night Agent (Laptop) — Prompt 02 Executable Core (`v0.2.0`)
+- **Legacy Source Recovery:** Inspected `https://github.com/rkv3232-cell/jarvis-unified-brain.git` isolated (`HEAD f6d9450`, commit `3423d70` **VERIFIED**). All 15 key files present; `0` secret hits, `15` hardcoded machine paths (so cleanly rewritten instead of blind-copied). Temp checkout deleted after audit. Report: `docs/LEGACY_RECOVERY_REPORT.md`.
+- **Implemented Durable Core Modules:**
+  - `core/idempotency.py`, `core/task_journal.py` (15 states, schema v1, WAL, atomic claims, side-effect resume block, verifier-only `COMPLETED`), `core/task_recovery.py`
+  - `devices/` (`node_protocol.py`, `heartbeat.py`, `device_registry.py`, `target_resolver.py`, `laptop_node.py`)
+  - `adapters/native_windows.py` (telemetry, sanitized windows, QA file SHA-256, verified Calculator & QA Notepad)
+  - `memory/app_memory.py` (isolated SQLite FTS5 store, scope isolation, secret redaction)
+  - `core/skill_registry.py` (`3/10` bound: `system-doctor`, `safe-pc-ops`, `quality-assurance`)
+  - `core/orchestrator.py` (deterministic Hinglish/Hindi/English routing)
+  - `core/api.py` (FastAPI Core + fail-closed auth `401`-before-`422` + scoped `/ws/tasks`)
+  - `scripts/start_brain.ps1`, `scripts/stop_brain.ps1`, `requirements.txt`
+- **Verification Evidence:**
+  - `tests/test_foundation.py`: **`16/16 PASS`** (`1.44s`)
+  - `tests/test_phase2_core.py`: **`11/11 PASS`** (`5.95s`) — caught & fixed `RUNNING -> READY` read-only recovery transition!
+  - PowerShell parser: `4/4` scripts `0` errors.
+  - Live FastAPI (`127.0.0.1:18799`, temp storage): startup `2377.2 ms`, 30 `/health` probes median **`2.41 ms`** / P95 **`4.51 ms`**, `/ready` `34.79 ms`, idle CPU `0.0%`, idle RAM `50.89 MB`, RAM command `92.04 ms`, live Calculator launch + `process_window` proof **`1462.4 ms`**, live duplicate replay OK, `laptop_node.py` live register + heartbeat `200`, clean stop OK.
+- **Docs Created/Updated:** `README.md`, `SESSION_LOG.md`, `docs/LEGACY_RECOVERY_REPORT.md`, `docs/ARCHITECTURE.md`, `docs/API_REFERENCE.md`, `docs/TASK_LIFECYCLE.md`, `docs/DEVICE_PROTOCOL.md`, `docs/PHASE_2_TEST_REPORT.md`, `docs/RAJ_PC_SETUP.md`, `docs/NEXT_PHASE.md`.
+- **Next Step (RAJ PC / Phase 3):** `git pull origin main`, run `doctor.ps1`, run both pytest suites, launch `start_brain.ps1`, then build single Telegram receiver + live cloud LLM adapter + 100-pt repo benchmarks.
 
 ---
 

@@ -1,0 +1,11 @@
+# JARVIS PC-First Core v0.2.0 dependencies (NO local AI models in v1.0)
+fastapi>=0.110.0
+uvicorn>=0.29.0
+pydantic>=2.6.0
+PyYAML>=6.0.1
+psutil>=5.9.0
+httpx>=0.27.0
+websockets>=12.0
+pytest>=8.0.0
+# Windows-only optional native window API (already installed on Laptop)
+pywin32>=306; sys_platform == "win32"
