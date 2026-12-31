@@ -33,6 +33,7 @@ from core.idempotency import (
     store_idempotency,
 )
 from core.policy_engine import redact_secrets
+from core.sqlite_pool import SQLiteConnectionPool
 
 SCHEMA_VERSION = 1
 
@@ -286,20 +287,14 @@ class TaskJournal:
     def __init__(self, db_path: Path, *, busy_timeout_ms: int = 5000) -> None:
         self.db_path = Path(db_path)
         self.busy_timeout_ms = busy_timeout_ms
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._pool = SQLiteConnectionPool(self.db_path, busy_timeout_ms=busy_timeout_ms)
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        con = sqlite3.connect(
-            str(self.db_path),
-            timeout=max(1.0, self.busy_timeout_ms / 1000.0),
-            isolation_level=None,  # Explicit BEGIN IMMEDIATE transactions
-        )
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA journal_mode = WAL;")
-        con.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout_ms)};")
-        con.execute("PRAGMA foreign_keys = ON;")
-        return con
+        return self._pool.get()
+
+    def close(self) -> None:
+        self._pool.close_all()
 
     def _init_schema(self) -> None:
         con = self._connect()
@@ -402,16 +397,11 @@ class TaskJournal:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def schema_version(self) -> int:
         con = self._connect()
-        try:
-            row = con.execute("SELECT MAX(version) FROM schema_migrations;").fetchone()
-            return int(row[0] or 0)
-        finally:
-            con.close()
+        row = con.execute("SELECT MAX(version) FROM schema_migrations;").fetchone()
+        return int(row[0] or 0)
 
     def _row_to_task(self, row: sqlite3.Row) -> JournalTask:
         return JournalTask(
@@ -563,8 +553,6 @@ class TaskJournal:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def transition(
         self,
@@ -679,8 +667,6 @@ class TaskJournal:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def claim_next_ready(
         self,
@@ -781,8 +767,6 @@ class TaskJournal:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def request_cancel(self, task_id: str, *, now: Optional[datetime] = None) -> JournalTask:
         """Immediately mark cancel_requested and transition non-terminal tasks to CANCELLED."""
@@ -828,8 +812,6 @@ class TaskJournal:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def expire_stale_tasks(self, *, now: Optional[datetime] = None) -> int:
         """Expire non-terminal waiting/ready/approval tasks past expires_at."""
@@ -883,16 +865,11 @@ class TaskJournal:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def get_task(self, task_id: str) -> Optional[JournalTask]:
         con = self._connect()
-        try:
-            row = con.execute("SELECT * FROM tasks WHERE task_id = ?;", (task_id,)).fetchone()
-            return self._row_to_task(row) if row else None
-        finally:
-            con.close()
+        row = con.execute("SELECT * FROM tasks WHERE task_id = ?;", (task_id,)).fetchone()
+        return self._row_to_task(row) if row else None
 
     def list_tasks(
         self,
@@ -913,45 +890,39 @@ class TaskJournal:
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(bounded)
         con = self._connect()
-        try:
-            rows = con.execute(
-                f"SELECT * FROM tasks {where} ORDER BY created_at DESC LIMIT ?;",
-                params,
-            ).fetchall()
-            return [self._row_to_task(r) for r in rows]
-        finally:
-            con.close()
+        rows = con.execute(
+            f"SELECT * FROM tasks {where} ORDER BY created_at DESC LIMIT ?;",
+            params,
+        ).fetchall()
+        return [self._row_to_task(r) for r in rows]
 
     def get_events(self, task_id: str, *, actor_ref: Optional[str] = None) -> list[dict[str, Any]]:
         con = self._connect()
-        try:
-            if actor_ref is not None:
-                owner = con.execute("SELECT actor_ref FROM tasks WHERE task_id = ?;", (task_id,)).fetchone()
-                if owner is None or owner["actor_ref"] != actor_ref:
-                    return []
-            rows = con.execute(
-                """
-                SELECT event_id, task_id, event_type, from_state, to_state,
-                       reason_code, summary, meta_json, created_at
-                FROM task_events
-                WHERE task_id = ?
-                ORDER BY event_id ASC;
-                """,
-                (task_id,),
-            ).fetchall()
-            return [
-                {
-                    "event_id": r["event_id"],
-                    "task_id": r["task_id"],
-                    "event_type": r["event_type"],
-                    "from_state": r["from_state"],
-                    "to_state": r["to_state"],
-                    "reason_code": r["reason_code"],
-                    "summary": r["summary"],
-                    "meta": json.loads(r["meta_json"]),
-                    "created_at": r["created_at"],
-                }
-                for r in rows
-            ]
-        finally:
-            con.close()
+        if actor_ref is not None:
+            owner = con.execute("SELECT actor_ref FROM tasks WHERE task_id = ?;", (task_id,)).fetchone()
+            if owner is None or owner["actor_ref"] != actor_ref:
+                return []
+        rows = con.execute(
+            """
+            SELECT event_id, task_id, event_type, from_state, to_state,
+                   reason_code, summary, meta_json, created_at
+            FROM task_events
+            WHERE task_id = ?
+            ORDER BY event_id ASC;
+            """,
+            (task_id,),
+        ).fetchall()
+        return [
+            {
+                "event_id": r["event_id"],
+                "task_id": r["task_id"],
+                "event_type": r["event_type"],
+                "from_state": r["from_state"],
+                "to_state": r["to_state"],
+                "reason_code": r["reason_code"],
+                "summary": r["summary"],
+                "meta": json.loads(r["meta_json"]),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]

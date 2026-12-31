@@ -369,19 +369,17 @@ def test_skill_registry_binds_exact_three_skills(tmp_path: Path) -> None:
     statuses = reg.list_statuses()
     assert len(statuses) == 10
     bound = {s.name for s in statuses if s.handler_registered}
-    assert bound == {
-        "system-doctor",
-        "safe-pc-ops",
-        "quality-assurance",
-        "memory-recall",
-        "document-reader",
-    }
+    assert len(bound) == 10
+    assert "research-brief" in bound
+    by_name = {s.name: s for s in statuses}
+    assert by_name["research-brief"].blocked is True  # Honest: no live search backend configured
     qa_out, qa_ev = reg.execute_skill("quality-assurance")
     assert qa_out["ok"] is True and qa_ev is not None and qa_ev.passed is True
     doc_out, doc_ev = reg.execute_skill("system-doctor")
     assert doc_out["ok"] is True and doc_ev.passed is True
-    with pytest.raises(KeyError):
-        reg.execute_skill("research-brief")
+    rb_out, rb_ev = reg.execute_skill("research-brief")
+    assert rb_out["ok"] is False and rb_out["error"] == "RESEARCH_BACKEND_UNCONFIGURED"
+    assert rb_ev is not None and rb_ev.passed is False
 
 
 # --- 5. FastAPI Core Auth, Validation, Health vs Ready & WebSocket ---
@@ -453,7 +451,7 @@ def test_fastapi_core_auth_validation_offline_and_ws(tmp_path: Path) -> None:
         ev_res = client.get(f"/api/tasks/{tid}/events", headers=headers)
         assert ev_res.status_code == 200 and ev_res.json()["count"] >= 4
         sk_res = client.get("/api/skills", headers=headers)
-        assert sk_res.status_code == 200 and sk_res.json()["handler_registered_count"] == 5
+        assert sk_res.status_code == 200 and sk_res.json()["handler_registered_count"] == 10
 
         # WebSocket auth check
         with client.websocket_connect("/ws/tasks", headers=headers) as ws:

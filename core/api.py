@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -43,8 +43,12 @@ from core.policy_engine import PolicyEngine, redact_secrets
 from core.skill_registry import SkillRegistry
 from core.task_journal import JournalTask, TaskJournal, resolve_default_data_dir
 from core.task_recovery import recover_after_restart
+from core.scheduler import ProactiveScheduler
+from devices.command_dispatcher import CommandDispatcher
 from devices.device_registry import DeviceRegistry
-from devices.node_protocol import DeviceRegisterRequest, HeartbeatRequest
+from devices.node_protocol import DeviceRegisterRequest, DeviceTelemetry, HeartbeatRequest
+from devices.remote_transport import WebSocketRemoteTransport
+from documents.document_policy import MAX_DOCUMENT_BYTES
 from documents.document_qa import answer_document_question
 from documents.extractor import extract_document
 from documents.validator import DocumentValidationError
@@ -55,7 +59,7 @@ from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.provider_registry import ProviderRegistry
 
-CORE_VERSION = "0.3.0"
+CORE_VERSION = "0.4.0"
 
 
 class CommandRequestBody(BaseModel):
@@ -162,15 +166,18 @@ def create_app(
     sessions = SessionStore(runtime_dir / "sessions.db")
     preferences = PreferenceStore(runtime_dir / "preferences.db")
     projects = ProjectMemoryStore(runtime_dir / "project_memory.db")
+    scheduler = ProactiveScheduler(runtime_dir / "scheduler.db")
     tg_offsets = TelegramOffsetStore(runtime_dir / "telegram_offsets.db")
     providers = provider_registry or ProviderRegistry()
+    dispatcher = CommandDispatcher()
+    active_transport = remote_transport if remote_transport is not None else WebSocketRemoteTransport(dispatcher)
 
     policy = PolicyEngine()
     windows_adapter = NativeWindowsAdapter(
         device_id=local_device_id,
         qa_dir=runtime_dir / "qa_sandbox",
     )
-    skills = SkillRegistry(root, windows_adapter, app_memory=app_memory)
+    skills = SkillRegistry(root, windows_adapter, app_memory=app_memory, scheduler=scheduler)
     ws_hub = _ScopedWebSocketHub()
     main_loop_ref: dict[str, Optional[asyncio.AbstractEventLoop]] = {"loop": None}
 
@@ -198,7 +205,7 @@ def create_app(
         skills=skills,
         local_device_id=local_device_id,
         local_device_role=local_device_role,
-        remote_transport=remote_transport,
+        remote_transport=active_transport,
         event_hook=_on_task_event,
     )
     engine = ConversationEngine(
@@ -239,6 +246,11 @@ def create_app(
         yield
         main_loop_ref["loop"] = None
         await providers.aclose()
+        journal.close()
+        devices.close()
+        conversations.close()
+        sessions.close()
+        scheduler.close()
 
     app = FastAPI(title="JARVIS Core API", version=CORE_VERSION, lifespan=lifespan)
     app.state.journal = journal
@@ -253,6 +265,8 @@ def create_app(
     app.state.engine = engine
     app.state.telegram = telegram
     app.state.providers = providers
+    app.state.dispatcher = dispatcher
+    app.state.scheduler = scheduler
     app.state.repo_root = root
     app.state.data_dir = runtime_dir
 
@@ -582,6 +596,100 @@ def create_app(
     @app.get("/api/channels/status", dependencies=[Depends(require_auth)])
     async def channels_status() -> dict[str, Any]:
         return {"channels": [telegram.status()]}
+
+    @app.get("/api/mesh/health", dependencies=[Depends(require_auth)])
+    async def mesh_health() -> dict[str, Any]:
+        return {"nodes": dispatcher.health.snapshot()}
+
+    @app.get("/api/reminders")
+    async def list_reminders(actor: UserIdentity = Depends(require_auth)) -> dict[str, Any]:
+        items = await asyncio.to_thread(scheduler.list_reminders, actor_ref=actor.actor_ref)
+        return {"count": len(items), "reminders": items}
+
+    @app.post("/api/reminders/{reminder_id}/cancel")
+    async def cancel_reminder(reminder_id: str, actor: UserIdentity = Depends(require_auth)) -> dict[str, Any]:
+        ok = await asyncio.to_thread(scheduler.cancel_reminder, reminder_id, actor_ref=actor.actor_ref)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Reminder not found.")
+        return {"ok": True, "reminder_id": reminder_id}
+
+    @app.post("/api/documents/upload", dependencies=[Depends(require_auth)])
+    async def documents_upload_endpoint(
+        file: UploadFile = File(...),
+        question: str = Form(default="Give a short summary."),
+    ) -> JSONResponse:
+        raw_bytes = await file.read(MAX_DOCUMENT_BYTES + 1)
+        if len(raw_bytes) > MAX_DOCUMENT_BYTES:
+            return JSONResponse(status_code=413, content={"ok": False, "error_code": "DOCUMENT_TOO_LARGE"})
+        try:
+            doc = await asyncio.to_thread(extract_document, file.filename or "", raw_bytes)
+            qa = await asyncio.to_thread(answer_document_question, doc, question)
+            return JSONResponse(status_code=200, content=qa)
+        except DocumentValidationError as exc:
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": exc.code, "message": exc.message})
+
+    @app.websocket("/ws/node")
+    async def ws_node(ws: WebSocket) -> None:
+        auth_header = ws.headers.get("authorization", "")
+        token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+        try:
+            _verify_token_raw(token)
+        except HTTPException:
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        device_id = ""
+        session_id = ""
+        loop = asyncio.get_running_loop()
+        try:
+            reg_raw = await asyncio.wait_for(ws.receive_json(), timeout=10.0)
+            if reg_raw.get("type") != "register":
+                await ws.send_json({"ok": False, "error_code": "EXPECTED_REGISTER"})
+                await ws.close(code=1008)
+                return
+            reg = DeviceRegisterRequest(
+                device_id=reg_raw["device_id"],
+                device_class=TargetDevice(reg_raw["device_class"]),
+                display_name=reg_raw.get("display_name", reg_raw["device_id"]),
+                session_id=reg_raw["session_id"],
+                capabilities=reg_raw.get("capabilities", []),
+                supported_actions=reg_raw.get("supported_actions", []),
+                interactive_desktop=bool(reg_raw.get("interactive_desktop", False)),
+                node_version=reg_raw.get("node_version", "0.4.0"),
+            )
+            await asyncio.to_thread(devices.register, reg)
+            device_id = reg.device_id
+            session_id = reg.session_id
+            dispatcher.register_socket(device_id=device_id, session_id=session_id, ws=ws, loop=loop)
+            await ws.send_json({"ok": True, "device_id": device_id, "session_id": session_id})
+
+            while True:
+                msg = await ws.receive_json()
+                mtype = msg.get("type")
+                if mtype == "heartbeat":
+                    tel_raw = msg.get("telemetry")
+                    tel = DeviceTelemetry.model_validate(tel_raw) if isinstance(tel_raw, dict) else None
+                    hb = HeartbeatRequest(
+                        device_id=str(msg.get("device_id", "")),
+                        session_id=str(msg.get("session_id", "")),
+                        interactive_desktop=bool(msg.get("interactive_desktop", False)),
+                        telemetry=tel,
+                    )
+                    ok, code, _ = await asyncio.to_thread(devices.record_heartbeat, hb)
+                    if ok:
+                        dispatcher.health.on_heartbeat(device_id)
+                    else:
+                        await ws.send_json({"type": "error", "error_code": code})
+                elif mtype == "task_response":
+                    ok, code = dispatcher.resolve_response(msg, from_device_id=device_id, from_session_id=session_id)
+                    if not ok:
+                        await ws.send_json({"type": "error", "error_code": code})
+        except (WebSocketDisconnect, asyncio.TimeoutError, Exception):
+            pass
+        finally:
+            if device_id:
+                dispatcher.unregister_socket(device_id=device_id, ws=ws)
+                await asyncio.to_thread(devices.mark_offline, device_id)
 
     @app.get("/api/providers/capabilities", dependencies=[Depends(require_auth)])
     async def providers_capabilities() -> dict[str, Any]:

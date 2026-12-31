@@ -3,30 +3,22 @@
 ---
 
 ## 2026-12-31 — Day Agent (Main PC)
-- Verified RAJ PC (`i9-14900K`, `31.77 GB RAM`, `Intel UHD Graphics`, `E:` `132.34 GB` free) and cloned `hermes-agent/`, `openclaw/`, `NOCA/`, `NemoClaw/`.
-- Skipped `bytedance/UI-TARS-desktop` (archived Nov 9, 2026; CVE-2026-81735).
+- Verified RAJ PC (`i9-14900K`, `31.77 GB RAM`, `Intel UHD Graphics`, `E:` `132.34 GB` free) and cloned `hermes-agent/`, `openclaw/`, `NOCA/`, `NemoClaw/`. Skipped archived `UI-TARS-desktop` (CVE-2026-81735).
 
 ## 2026-12-31 — Night Agent (Laptop) — Phase 0 + 1 (`ddf82ec`)
-- Adopted `docs/JARVIS_PC_FIRST_PRD.md` v1.0; built foundation `core/*`, `adapters/base.py`, configs/templates, 10 `SKILL.md` specs, portable scripts (`16/16 PASS`).
+- PRD v1.0 foundation, L1–L4 `PolicyEngine`, cloud-first `ModelRouter`, 10 `SKILL.md` specs, portable doctor scripts (`16/16 PASS`).
 
 ## 2026-12-31 — Night Agent (Laptop) — Prompt 02 (`d94cd49`, `v0.2.0`)
-- Verified legacy `jarvis-unified-brain` commit `3423d70` isolated (`HEAD f6d9450`); implemented durable SQLite `TaskJournal`, `DeviceRegistry`, `NativeWindowsAdapter` (live Calculator `1462.4 ms`), `AppMemoryStore`, `CommandOrchestrator`, FastAPI Core (`11/11 PASS`, `27/27` total).
+- Legacy `jarvis-unified-brain` commit `3423d70` audited isolated (`HEAD f6d9450`). Built durable SQLite `TaskJournal`, `DeviceRegistry`, `NativeWindowsAdapter` (live Calculator `1462.4 ms`), `AppMemoryStore`, `CommandOrchestrator`, FastAPI Core (`11/11 PASS`).
 
-## 2026-12-31 — Night Agent (Laptop) — Prompt 03 (`v0.3.0`)
-- **Remote Execution Bug Fixed:** `core/orchestrator.py` now strictly enforces `local_device_id` binding (`REMOTE_TRANSPORT_UNAVAILABLE` when online remote target lacks transport; `TARGET_CONFLICT` on conflicting hints; `REMOTE_EVIDENCE_MISMATCH` on bad session/evidence).
-- **Implemented:**
-  - `providers/` (`base`, `provider_health`, `usage_tracker`, `groq_provider`, `openrouter_provider`, `gemini_provider`, `provider_registry`) — async pooled httpx, circuit breaker, cooldown, streaming, cancellation, zero hardcoded model IDs, `x-goog-api-key` header.
-  - `memory/` (`memory_policy`, `conversation_store`, `session_store`, `preference_store`, `project_memory`, `historical_search`, `retrieval`) — scoped SQLite persistence + provenance + secret redaction.
-  - `documents/` (`document_policy`, `validator`, `text_reader`, `extractor`, `document_qa`) — TXT/MD/CSV/JSON + lazy `pypdf`/`python-docx`/`openpyxl`, zip-bomb/macro/traversal/injection guards, deterministic arithmetic (`7+4=11`).
-  - `core/` (`intent_router`, `context_manager`, `response_formatter`, `conversation_engine`) + updated `skill_registry.py` (`5/10` bound) + `api.py` (`v0.3.0`, 9 new endpoints + SSE).
-  - `channels/telegram/` (15 commands, B05 fixed, TG-DOC-01 fixed, owner fail-closed auth, persistent offset dedup, polling OFF by default).
-  - `scripts/jarvis_chat.py` CLI client.
-- **Verification:**
-  - `tests/test_foundation.py`: **`16/16 PASS`** (`1.77s`)
-  - `tests/test_phase2_core.py`: **`11/11 PASS`** (`4.28s`, updated skill count `3→5`)
-  - `tests/test_phase3_engine.py`: **`8/8 PASS`** (`4.60s`)
-  - **Total: `35/35 PASS, 0 FAIL, 0 SKIPPED`**
-  - Live v0.3.0 server (`127.0.0.1:18800`): startup `2095.4 ms`, `/health` median `2.93 ms` / P95 `7.51 ms`, idle CPU `0.0%`, idle RAM `54.23 MB`, `/api/chat` deterministic `837.6 ms` (regression disclosed), `/api/memory/search` `40.7 ms`, `/api/documents/analyze` `10.23 ms` (`"11"`), all 12 endpoints `200`, `polling_active=false`.
-- **Blocked / Not Run:** Live cloud API calls (`BLOCKED` — free-tier/model confirmation pending, zero paid calls); live Telegram polling (`NOT_RUN` — credentials absent & single-receiver safety).
-- **Docs Updated:** `README.md`, `SESSION_LOG.md`, `requirements.txt`, `docs/{ARCHITECTURE,API_REFERENCE,PHASE_3_TEST_REPORT,PROVIDER_SETUP,TELEGRAM_SETUP,MEMORY_ARCHITECTURE,DOCUMENT_PROCESSING,ADAPTER_CONTRACTS,RAJ_PC_SETUP,NEXT_PHASE}.md`.
-- **Next Step:** Phase 4 — SQLite connection pooling for `/api/chat`, encrypted remote mesh transport, authorized live provider smoke test, and 100-pt repo comparison on RAJ PC.
+## 2026-12-31 — Night Agent (Laptop) — Prompt 03 (`b8d9df4`, `v0.3.0`)
+- Fixed remote target binding (`REMOTE_TRANSPORT_UNAVAILABLE` / `TARGET_CONFLICT` / `REMOTE_EVIDENCE_MISMATCH`). Added `providers/`, `memory/`, `documents/`, `channels/telegram/`, `ConversationEngine`, `scripts/jarvis_chat.py`, `5/10` skills (`8/8 PASS`, `35/35` total).
+
+## 2026-12-31 — Night Agent (Laptop) — Prompt 04 (`v0.4.0`)
+- **Performance Optimization (`core/sqlite_pool.py`):** Warm 30-run benchmarks: `/health` median `2.87 → 2.16 ms` (P95 `4.04 ms`), `/api/commands` median `103.74 → 6.84 ms` (**`15.2×`**), `/api/chat` median `132.71 → 7.60 ms` (**`17.5×`**).
+- **Telegram Network Layer:** `channels/telegram/{client,runner}.py` (real async HTTP client, `getMe`, `getWebhookInfo`, `getUpdates`, `sendMessage`, `editMessageText`, `answerCallbackQuery`, file downloads, `retry_after`, exclusive `ReceiverLock`, opt-in only) + `scripts/{start,stop,telegram_doctor}.ps1`.
+- **RemoteTransport & Multi-Device Mesh:** `devices/{pairing,connection_health,command_dispatcher,remote_transport,node_connection,node_runtime}.py` + `WS /ws/node` + `scripts/{start,stop,node_doctor}.ps1`. Real **3-process localhost integration test** (`Brain` + `PC` + `LAPTOP`) **PASS**.
+- **Documents, Scheduler, Skills & Provider Doctor:** Verified all 7 formats (`TXT`, `MD`, `CSV`, `JSON`, embedded `PDF`, `DOCX`, `XLSX`) + CSV `Header=Value` fix + `POST /api/documents/upload`; `core/scheduler.py`; `scripts/provider_doctor.py`; `10/10` skills registered (`9` ready, `1` honestly blocked `research-brief`).
+- **Verification:** `16/16` + `11/11` + `8/8` + `6/6` = **`41/41 PASS, 0 FAIL, 0 SKIPPED`**; all `10/10` `.ps1` scripts `PARSE_ERRORS=0`.
+- **Docs Updated:** `README.md`, `SESSION_LOG.md`, `docs/{API_REFERENCE,ARCHITECTURE,CURRENT_PROGRESS,DEVICE_PROTOCOL,NEXT_PHASE,PERFORMANCE_REPORT,PHASE_4_TEST_REPORT,PROVIDER_SETUP,RAJ_PC_SETUP,REPOSITORY_COMPARISON_V04,TELEGRAM_SETUP,THIRD_PARTY_INTEGRATION_BLUEPRINT}.md`.
+- **Next Step:** Phase 5 on physical RAJ PC (`docs/NEXT_PHASE.md`).

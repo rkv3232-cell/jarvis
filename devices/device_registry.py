@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from core.contracts import TargetDevice
+from core.sqlite_pool import SQLiteConnectionPool
 from devices.heartbeat import ConnectionState, STALE_THRESHOLD_SEC, evaluate_connection_state
 from devices.node_protocol import DeviceRegisterRequest, HeartbeatRequest
 
@@ -70,39 +71,35 @@ class DeviceRegistry:
     def __init__(self, db_path: Path, *, stale_after_sec: float = STALE_THRESHOLD_SEC) -> None:
         self.db_path = Path(db_path)
         self.stale_after_sec = stale_after_sec
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._pool = SQLiteConnectionPool(self.db_path)
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        con = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA journal_mode = WAL;")
-        con.execute("PRAGMA busy_timeout = 5000;")
-        return con
+        return self._pool.get()
+
+    def close(self) -> None:
+        self._pool.close_all()
 
     def _init_schema(self) -> None:
         con = self._connect()
-        try:
-            con.execute(
-                """
-                CREATE TABLE IF NOT EXISTS devices (
-                    device_id TEXT PRIMARY KEY,
-                    device_class TEXT NOT NULL,
-                    display_name TEXT NOT NULL,
-                    session_id TEXT NOT NULL,
-                    capabilities_json TEXT NOT NULL DEFAULT '[]',
-                    supported_actions_json TEXT NOT NULL DEFAULT '[]',
-                    interactive_desktop INTEGER NOT NULL DEFAULT 0,
-                    node_version TEXT NOT NULL DEFAULT '0.2.0',
-                    last_heartbeat TEXT,
-                    disconnected INTEGER NOT NULL DEFAULT 0,
-                    telemetry_json TEXT NOT NULL DEFAULT '{}',
-                    updated_at TEXT NOT NULL
-                );
-                """
-            )
-        finally:
-            con.close()
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS devices (
+                device_id TEXT PRIMARY KEY,
+                device_class TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                capabilities_json TEXT NOT NULL DEFAULT '[]',
+                supported_actions_json TEXT NOT NULL DEFAULT '[]',
+                interactive_desktop INTEGER NOT NULL DEFAULT 0,
+                node_version TEXT NOT NULL DEFAULT '0.2.0',
+                last_heartbeat TEXT,
+                disconnected INTEGER NOT NULL DEFAULT 0,
+                telemetry_json TEXT NOT NULL DEFAULT '{}',
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
 
     def _row_to_record(self, row: sqlite3.Row) -> DeviceRecord:
         return DeviceRecord(
@@ -164,8 +161,6 @@ class DeviceRegistry:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def record_heartbeat(self, hb: HeartbeatRequest, *, now: Optional[datetime] = None) -> tuple[bool, str, Optional[DeviceRecord]]:
         """Update heartbeat only if device_id and active session_id match."""
@@ -202,31 +197,20 @@ class DeviceRegistry:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def mark_offline(self, device_id: str, *, now: Optional[datetime] = None) -> None:
         con = self._connect()
-        try:
-            con.execute(
-                "UPDATE devices SET disconnected = 1, updated_at = ? WHERE device_id = ?;",
-                (_utc_iso(now), device_id),
-            )
-        finally:
-            con.close()
+        con.execute(
+            "UPDATE devices SET disconnected = 1, updated_at = ? WHERE device_id = ?;",
+            (_utc_iso(now), device_id),
+        )
 
     def get(self, device_id: str) -> Optional[DeviceRecord]:
         con = self._connect()
-        try:
-            row = con.execute("SELECT * FROM devices WHERE device_id = ?;", (device_id,)).fetchone()
-            return self._row_to_record(row) if row else None
-        finally:
-            con.close()
+        row = con.execute("SELECT * FROM devices WHERE device_id = ?;", (device_id,)).fetchone()
+        return self._row_to_record(row) if row else None
 
     def list_devices(self) -> list[DeviceRecord]:
         con = self._connect()
-        try:
-            rows = con.execute("SELECT * FROM devices ORDER BY device_class, device_id;").fetchall()
-            return [self._row_to_record(r) for r in rows]
-        finally:
-            con.close()
+        rows = con.execute("SELECT * FROM devices ORDER BY device_class, device_id;").fetchall()
+        return [self._row_to_record(r) for r in rows]

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from core.sqlite_pool import SQLiteConnectionPool
 from memory.memory_policy import bound_limit, sanitize_memory_text, validate_scope
 
 
@@ -18,16 +19,14 @@ def _utc_iso() -> str:
 class ConversationStore:
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._pool = SQLiteConnectionPool(self.db_path)
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        con = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA journal_mode = WAL;")
-        con.execute("PRAGMA busy_timeout = 5000;")
-        con.execute("PRAGMA foreign_keys = ON;")
-        return con
+        return self._pool.get()
+
+    def close(self) -> None:
+        self._pool.close_all()
 
     def _init_schema(self) -> None:
         con = self._connect()
@@ -64,8 +63,6 @@ class ConversationStore:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def ensure_conversation(self, *, actor_ref: str, conversation_id: Optional[str] = None, title: str = "JARVIS Session") -> str:
         actor = validate_scope(actor_ref)
@@ -90,8 +87,6 @@ class ConversationStore:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def append_message(
         self,
@@ -128,38 +123,30 @@ class ConversationStore:
             if con.in_transaction:
                 con.execute("ROLLBACK;")
             raise
-        finally:
-            con.close()
 
     def list_conversations(self, *, actor_ref: str, limit: int = 20) -> list[dict[str, Any]]:
         actor = validate_scope(actor_ref)
         con = self._connect()
-        try:
-            rows = con.execute(
-                "SELECT conversation_id, title, created_at, updated_at FROM conversations WHERE actor_ref = ? ORDER BY updated_at DESC LIMIT ?;",
-                (actor, bound_limit(limit)),
-            ).fetchall()
-            return [dict(r) for r in rows]
-        finally:
-            con.close()
+        rows = con.execute(
+            "SELECT conversation_id, title, created_at, updated_at FROM conversations WHERE actor_ref = ? ORDER BY updated_at DESC LIMIT ?;",
+            (actor, bound_limit(limit)),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def get_messages(self, *, actor_ref: str, conversation_id: str, limit: int = 20) -> list[dict[str, Any]]:
         actor = validate_scope(actor_ref)
         con = self._connect()
-        try:
-            owner = con.execute("SELECT actor_ref FROM conversations WHERE conversation_id = ?;", (conversation_id,)).fetchone()
-            if owner is None or owner["actor_ref"] != actor:
-                return []
-            rows = con.execute(
-                """
-                SELECT message_id, role, content, provenance, created_at
-                FROM messages
-                WHERE conversation_id = ? AND actor_ref = ?
-                ORDER BY message_id DESC
-                LIMIT ?;
-                """,
-                (conversation_id, actor, bound_limit(limit)),
-            ).fetchall()
-            return [dict(r) for r in reversed(rows)]
-        finally:
-            con.close()
+        owner = con.execute("SELECT actor_ref FROM conversations WHERE conversation_id = ?;", (conversation_id,)).fetchone()
+        if owner is None or owner["actor_ref"] != actor:
+            return []
+        rows = con.execute(
+            """
+            SELECT message_id, role, content, provenance, created_at
+            FROM messages
+            WHERE conversation_id = ? AND actor_ref = ?
+            ORDER BY message_id DESC
+            LIMIT ?;
+            """,
+            (conversation_id, actor, bound_limit(limit)),
+        ).fetchall()
+        return [dict(r) for r in reversed(rows)]

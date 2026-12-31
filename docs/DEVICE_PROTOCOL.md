@@ -1,17 +1,11 @@
-# Device Registration & Mesh Protocol (`devices/`)
+# Device Registration & Mesh Protocol (`devices/`, v0.4.0)
 
-## Supported Device Classes
-- `AUTO` (resolves to source device for local HUD, configured `PC` default for Telegram)
-- `PC` (paired RAJ PC)
-- `LAPTOP` (paired Laptop)
-- `MOBILE` (Telegram client only — does **NOT** imply phone-OS control!)
-
-## Timing Constants (`devices/heartbeat.py`)
-- **Proposed heartbeat interval:** `15 seconds`
-- **Stale threshold:** `45 seconds` (`online` → `stale` when heartbeat age > 45s)
-
-## Safety & Targeting Rules
-1. **No Silent Cross-Device Fallback:** Explicit `PC` offline/unregistered → `waiting_for_device` or `blocked`. Never runs silently on `LAPTOP`.
-2. **Session Validation:** Heartbeats and `TaskResponseEnvelope` responses must match the registered `device_id`, active `session_id`, expected `task_id`, and freshness window (`max_age_sec=120`).
-3. **Interactive Desktop Check:** GUI actions (`app.launch_calculator`) require `interactive_desktop=True`.
-4. **Minimal Laptop Node:** `devices/laptop_node.py` registers once via Bearer auth and sends read-only telemetry (`cpu`, `ram`, `disk`, `battery`) with zero inbound ports opened.
+- **Default Dev Bind:** `127.0.0.1` (`WS /ws/node`, Bearer auth via `Authorization` header).
+- **Enrollment & Auth:** Standard `hmac.compare_digest` (`devices/pairing.py`), session-bound identity, fail-closed when `JARVIS_CORE_TOKEN` is missing.
+- **Heartbeat / Stale:** `15s` proposed heartbeat, `45s` stale threshold.
+- **Remote Dispatch (`CommandDispatcher` + `WebSocketRemoteTransport`):**
+  - Strictly correlates `task_id`, `device_id`, `session_id`, freshness, and `evidence.details.device_id`.
+  - Disconnecting node fails pending calls immediately (`NODE_DISCONNECTED`) and marks device offline (zero silent cross-device fallback!).
+  - Supports duplicate-message protection on node side (`_processed_tasks`) and cancel signals.
+- **Node Launchers:** `scripts/start_node.ps1`, `scripts/stop_node.ps1`, `scripts/node_doctor.ps1`.
+- **Private Network:** Ready for Tailscale/private LAN later (no firewall/router changes made in Phase 4).

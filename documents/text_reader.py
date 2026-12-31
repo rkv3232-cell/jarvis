@@ -15,12 +15,21 @@ def read_plain_text(raw_bytes: bytes) -> str:
 
 def read_csv_text(raw_bytes: bytes) -> str:
     text = raw_bytes.decode("utf-8", errors="replace")
-    reader = csv.reader(io.StringIO(text))
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows:
+        return ""
+    header = [c.strip() for c in rows[0]]
     lines = []
-    for idx, row in enumerate(reader, start=1):
-        lines.append(f"Row {idx}: " + " | ".join(cell.strip() for cell in row))
+    for idx, row in enumerate(rows[1:], start=1):
+        pairs = [
+            f"{header[i]}={cell.strip()}" if i < len(header) and header[i] else cell.strip()
+            for i, cell in enumerate(row)
+        ]
+        lines.append(f"Row {idx}: " + " | ".join(pairs))
         if sum(len(x) for x in lines) >= MAX_EXTRACTED_CHARS:
             break
+    if not lines:
+        return " | ".join(header)[:MAX_EXTRACTED_CHARS]
     return "\n".join(lines)[:MAX_EXTRACTED_CHARS]
 
 
