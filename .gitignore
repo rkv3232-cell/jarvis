@@ -3,18 +3,26 @@ hermes-agent/
 openclaw/
 NOCA/
 NemoClaw/
+opensky/
+open-skydive/
 
-# Secrets & environment variables (NEVER commit)
+# Real secrets, credentials & machine-specific private configuration
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.pfx
+*.p12
 *secret*
 *token*.json
+*credential*
 firebase_sa.json
+config/devices.yaml
+config/*.local.yaml
+config/*.local.json
 
-# Local databases & runtime data
+# Databases, SQLite sidecar files & private data
 *.db
 *.db-journal
 *.db-wal
@@ -22,21 +30,43 @@ firebase_sa.json
 *.sqlite
 *.sqlite3
 data/
+private/
+backups/
+
+# Runtime logs & local screenshots
 logs/
 *.log
+screenshots/
+*.png
+*.jpg
+*.jpeg
+*.webp
 
-# Dependencies & caches
+# Model weights (PRD v1.0 forbids local models)
+*.onnx
+*.bin
+*.gguf
+*.safetensors
+*.pt
+*.pth
+
+# Dependencies, virtualenvs & generated caches
 node_modules/
 .venv/
 venv/
 __pycache__/
 *.pyc
+*.pyo
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 dist/
 build/
+coverage/
 
 # OS / Editor noise
 .DS_Store
 Thumbs.db
+desktop.ini
 .vscode/
 .idea/

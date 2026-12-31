@@ -1,0 +1,24 @@
+# OpenClaw Gateway Configuration Template (JARVIS-side reference)
+# Upstream `gateway` structure verified from openclaw/openclaw docs (JSON5 in upstream; mirrored in YAML here for review).
+# NOTE: Do NOT activate during Phase 0/1 foundation. Only ONE Telegram receiver may be active at a time.
+
+adapter_status: "template_only"
+upstream_repo: "https://github.com/openclaw/openclaw"
+license: "MIT"
+
+gateway:
+  mode: "local"
+  port: 18789
+  bind: "loopback"
+  auth:
+    mode: "token"
+    token_env: "OPENCLAW_GATEWAY_TOKEN"
+
+# JARVIS-side channel constraints (enforced by PolicyEngine)
+jarvis_policy:
+  active_telegram_receiver: false  # Set true ONLY after stopping any competing bot receiver
+  telegram_bot_token_env: "TELEGRAM_BOT_TOKEN"
+  owner_chat_allowlist_env: "TELEGRAM_OWNER_CHAT_ID"
+  whatsapp_enabled: false          # Out of scope for PRD v1.0
+  discord_enabled: false           # Out of scope for PRD v1.0
+  require_l3_approval_for_external_send: true

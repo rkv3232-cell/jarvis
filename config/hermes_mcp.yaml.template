@@ -1,0 +1,21 @@
+# Hermes Agent MCP Bridge Template
+# Upstream schema verified from NousResearch/hermes-agent (~/.hermes/config.yaml -> mcp_servers)
+# NOTE: Do NOT place real credentials here. Copy and enable only during Phase 3 evaluation on RAJ PC.
+# Single Telegram Receiver Rule: Do NOT enable Hermes Telegram gateway while OpenClaw/Brain owns the bot token.
+
+mcp_servers:
+  # Narrow read-only memory helper (disabled by default until DB path is verified on target machine)
+  # jarvis_memory_readonly:
+  #   command: "python"
+  #   args: ["scripts/memory_search.py", "--mcp-placeholder"]
+  #   env:
+  #     CHATGPT_HISTORY_DB: "${CHATGPT_HISTORY_DB}"
+
+  # Optional OpenClaw MCP bridge (enable ONLY if OpenClaw is selected as active gateway)
+  # openclaw_gateway:
+  #   command: "npx"
+  #   args: ["openclaw-mcp"]
+  #   env:
+  #     OPENCLAW_URL: "${OPENCLAW_GATEWAY_URL}"
+  #     OPENCLAW_GATEWAY_TOKEN: "${OPENCLAW_GATEWAY_TOKEN}"
+  #     OPENCLAW_AGENT_ID: "main"

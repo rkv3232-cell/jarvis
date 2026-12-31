@@ -1,0 +1,36 @@
+# NVIDIA NOCA — JARVIS-Side Adapter Configuration Template
+# Upstream repo: https://github.com/NVIDIA/NOCA (Apache-2.0)
+# NOTE: Marked as JARVIS-side adapter config; verify exact upstream CLI/TOML flags before enabling on RAJ PC.
+# Requires WSL2 (systemd) + Docker / OpenShell evaluation on RAJ PC. Do NOT install on 8 GB laptop.
+
+adapter_status: "jarvis_side_template_only"
+upstream_repo: "https://github.com/NVIDIA/NOCA"
+license: "Apache-2.0"
+
+runtime:
+  requires_sandbox: true
+  sandbox_backend: "openshell"
+  no_local_models: true
+  enabled: false
+
+controllers:
+  computer_port: 8000   # Desktop screenshots + OS accessibility
+  browser_port: 8001    # Chrome/Chromium CDP
+  terminal_port: 8002   # Isolated shell/filesystem
+
+byom_roles:
+  planner:
+    provider_route: "deep_reasoning"
+    api_key_env: "OPENROUTER_API_KEY"
+  executor:
+    provider_route: "vision"
+    api_key_env: "VISION_API_KEY"
+    requires_explicit_consent: true
+  assessor:
+    provider_route: "deep_reasoning"
+    api_key_env: "GEMINI_API_KEY"
+
+jarvis_policy:
+  allow_self_certification: false  # JARVIS Core verifier still gates COMPLETED state
+  require_l3_approval_before_gui: true
+  private_camera_enabled: false

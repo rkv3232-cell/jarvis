@@ -1,0 +1,42 @@
+# JARVIS Device Mesh Registry Template (PRD v1.0 Section 4)
+# Copy locally as `config/devices.yaml` (gitignored if customized with private host details).
+
+schema_version: "1.0"
+heartbeat_interval_sec: 15
+stale_after_sec: 45
+
+defaults:
+  desktop_hud_auto_target: "source_device"
+  telegram_auto_target: "PC"
+  allow_silent_cross_device_fallback: false
+
+devices:
+  - device_id: "raj-pc-primary"
+    role: "PC"
+    display_name: "RAJ PC"
+    host_env: "JARVIS_PC_HOST"
+    capabilities:
+      - "brain.core"
+      - "project.build_check"
+      - "app.launch"
+      - "memory.search"
+      - "file.qa"
+    allow_unauthenticated_ports: false
+
+  - device_id: "raj-laptop-node"
+    role: "LAPTOP"
+    display_name: "RAJ Laptop"
+    host_env: "JARVIS_LAPTOP_HOST"
+    capabilities:
+      - "hud.desktop"
+      - "app.launch"
+      - "file.qa"
+      - "device.status"
+    allow_unauthenticated_ports: false
+
+  - device_id: "owner-mobile-telegram"
+    role: "MOBILE"
+    display_name: "Owner Mobile (Telegram)"
+    capabilities:
+      - "channel.telegram_client"
+    note: "Telegram access does NOT imply phone-OS control capability."

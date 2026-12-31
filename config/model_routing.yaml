@@ -1,0 +1,136 @@
+# JARVIS v1.0 Cloud-First Model Routing Configuration
+# Rule (PRD v1.0 Section 1 & 10):
+#   - NO local LLM, local vision, local OCR, local embedding, or local voice models in v1.0.
+#   - Free-first routing preference; paid usage disabled by default.
+#   - Model identifiers come from environment variables so unverified names are not hardcoded.
+
+schema_version: "1.0"
+no_local_models: true
+free_first: true
+
+budget:
+  paid_usage_enabled: false
+  monthly_limit_usd: 0.0
+
+providers:
+  - id: local_code
+    mode: deterministic_code
+    enabled: true
+    free_tier: true
+    timeout_sec: 5
+    max_retries: 0
+    cooldown_sec: 1
+    capabilities:
+      - deterministic
+      - validation
+      - routing
+
+  - id: sqlite_fts5
+    mode: local_sqlite
+    enabled: true
+    free_tier: true
+    timeout_sec: 5
+    max_retries: 0
+    cooldown_sec: 1
+    capabilities:
+      - memory_retrieval
+
+  - id: groq_cloud
+    mode: cloud_api
+    api_key_env: GROQ_API_KEY
+    model_env: GROQ_MODEL
+    enabled: true
+    free_tier: true
+    timeout_sec: 15
+    max_retries: 1
+    cooldown_sec: 60
+    capabilities:
+      - fast_chat
+      - intent_classification
+
+  - id: openrouter_cloud
+    mode: cloud_api
+    api_key_env: OPENROUTER_API_KEY
+    model_env: OPENROUTER_MODEL
+    enabled: true
+    free_tier: true
+    timeout_sec: 30
+    max_retries: 1
+    cooldown_sec: 90
+    capabilities:
+      - deep_reasoning
+      - coding
+
+  - id: gemini_cloud
+    mode: cloud_api
+    api_key_env: GEMINI_API_KEY
+    model_env: GEMINI_MODEL
+    enabled: true
+    free_tier: true
+    timeout_sec: 25
+    max_retries: 1
+    cooldown_sec: 90
+    capabilities:
+      - deep_reasoning
+      - coding
+      - vision
+
+  - id: approved_cloud_vision
+    mode: cloud_api
+    api_key_env: VISION_API_KEY
+    model_env: VISION_MODEL
+    enabled: true
+    free_tier: true
+    requires_explicit_consent: true
+    timeout_sec: 25
+    max_retries: 1
+    cooldown_sec: 120
+    capabilities:
+      - vision
+
+  - id: cloud_stt
+    mode: cloud_api
+    api_key_env: CLOUD_STT_API_KEY
+    model_env: CLOUD_STT_MODEL
+    enabled: false
+    free_tier: true
+    timeout_sec: 20
+    max_retries: 1
+    cooldown_sec: 60
+    capabilities:
+      - stt
+
+  - id: cloud_tts
+    mode: cloud_api
+    api_key_env: CLOUD_TTS_API_KEY
+    model_env: CLOUD_TTS_MODEL
+    enabled: false
+    free_tier: true
+    timeout_sec: 20
+    max_retries: 1
+    cooldown_sec: 60
+    capabilities:
+      - tts
+
+routes:
+  deterministic:
+    - local_code
+  fast_chat:
+    - groq_cloud
+    - gemini_cloud
+    - openrouter_cloud
+  deep_reasoning:
+    - openrouter_cloud
+    - gemini_cloud
+  coding:
+    - openrouter_cloud
+    - gemini_cloud
+  vision:
+    - approved_cloud_vision
+    - gemini_cloud
+  stt:
+    - cloud_stt
+  tts:
+    - cloud_tts
+  memory_retrieval:
+    - sqlite_fts5

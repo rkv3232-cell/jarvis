@@ -1,0 +1,15 @@
+# Open Skydive — JARVIS-Side Adapter Configuration Template
+# NOTE: Multiple community forks exist (e.g., MIT / Apache-2.0). Exact upstream fork and license must be verified before enabling.
+
+adapter_status: "jarvis_side_template_only"
+upstream_status: "unverified_fork_check_required"
+
+runtime:
+  enabled: false
+  use_dedicated_qa_desktop: true
+  no_local_models: true
+
+safety:
+  allow_direct_production_control: false
+  require_l3_approval_before_gui: true
+  emergency_stop_enabled: true

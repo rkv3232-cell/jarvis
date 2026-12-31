@@ -1,0 +1,18 @@
+# OpenSky — JARVIS-Side Adapter Configuration Template
+# Upstream repo: https://github.com/saadkamal/opensky (MIT)
+# NOTE: JARVIS-side adapter configuration only. Legacy checkout is missing on Laptop; verify on RAJ PC.
+
+adapter_status: "jarvis_side_template_only"
+upstream_repo: "https://github.com/saadkamal/opensky"
+license: "MIT"
+
+runtime:
+  enabled: false
+  pin_node_version: "24"  # Note: separate test matrix required vs system Node v26.5
+  isolated_profile: true
+
+safety:
+  expose_internal_ipc_to_llm: false  # Internal settings/auth/approval channels stay internal
+  recheck_foreground_window: true
+  require_post_action_proof: true
+  emergency_stop_enabled: true
