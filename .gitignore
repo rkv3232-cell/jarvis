@@ -1,0 +1,42 @@
+# Upstream cloned repositories (already hosted on GitHub — do NOT push into this repo)
+hermes-agent/
+openclaw/
+NOCA/
+NemoClaw/
+
+# Secrets & environment variables (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*secret*
+*token*.json
+firebase_sa.json
+
+# Local databases & runtime data
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+logs/
+*.log
+
+# Dependencies & caches
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
