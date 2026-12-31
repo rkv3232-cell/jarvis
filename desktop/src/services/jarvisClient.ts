@@ -1,0 +1,215 @@
+import type {
+  ApiEnvelope,
+  ChatResult,
+  ConversationItem,
+  ConversationMessage,
+  DesktopMeta,
+  DesktopPrefs,
+  DeviceItem,
+  DocumentQAResult,
+  HealthInfo,
+  MemorySearchItem,
+  OrbState,
+  ProviderCapItem,
+  ReadyInfo,
+  SkillsResponse,
+  TargetDevice,
+  TaskEvent,
+  TaskItem,
+} from '../types';
+
+function makeReqId(prefix = 'ui'): string {
+  const rand = Math.random().toString(16).slice(2, 10);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
+const DEFAULT_META: DesktopMeta = {
+  isElectron: false,
+  desktopVersion: '0.6.0',
+  brainUrl: 'http://127.0.0.1:8788',
+  authConfigured: false,
+  qaMode: false,
+  privacy: {
+    privateCamera: 'OFF',
+    voiceCloning: 'ON HOLD',
+    localModels: 'DISABLED',
+    paidApis: 'DISABLED',
+  },
+};
+
+const DEFAULT_PREFS: DesktopPrefs = {
+  theme: 'dark',
+  displayMode: 'hud',
+  defaultTarget: 'AUTO',
+  lowResourceMode: false,
+  petEnabled: false,
+};
+
+async function callApi<T = Record<string, unknown>>(
+  method: 'GET' | 'POST',
+  apiPath: string,
+  body?: unknown,
+  opts?: { timeoutMs?: number; requestId?: string },
+): Promise<ApiEnvelope<T>> {
+  const requestId = opts?.requestId || makeReqId('req');
+  if (window.jarvisApi?.isElectron) {
+    return window.jarvisApi.apiRequest<T>({
+      method,
+      apiPath,
+      body,
+      timeoutMs: opts?.timeoutMs ?? 15000,
+      requestId,
+    });
+  }
+  // Browser-only fallback (no secrets ever stored in renderer)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 12000);
+  try {
+    const resp = await fetch(`${DEFAULT_META.brainUrl}${apiPath}`, {
+      method,
+      headers: {
+        'X-Request-ID': requestId,
+        ...(body !== undefined && method !== 'GET' ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined && method !== 'GET' ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    const text = await resp.text();
+    let data: T | undefined;
+    try {
+      data = text ? (JSON.parse(text) as T) : undefined;
+    } catch {
+      data = undefined;
+    }
+    if (!resp.ok) {
+      return {
+        ok: false,
+        status: resp.status,
+        errorCode: resp.status === 401 ? 'AUTH_FAILED' : resp.status === 503 ? 'AUTH_REQUIRED' : 'HTTP_ERROR',
+        requestId,
+        data,
+        message: `HTTP ${resp.status}`,
+      };
+    }
+    return { ok: true, status: resp.status, requestId, data };
+  } catch {
+    return { ok: false, status: 0, errorCode: 'OFFLINE', requestId, message: 'Backend offline.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const jarvisClient = {
+  makeReqId,
+
+  async getMeta(): Promise<DesktopMeta> {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.getMeta();
+    return DEFAULT_META;
+  },
+
+  async loadPrefs(): Promise<DesktopPrefs> {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.loadPrefs();
+    try {
+      const raw = localStorage.getItem('jarvis_v06_prefs');
+      if (!raw) return DEFAULT_PREFS;
+      const p = JSON.parse(raw) as Partial<DesktopPrefs>;
+      return { ...DEFAULT_PREFS, ...p };
+    } catch {
+      return DEFAULT_PREFS;
+    }
+  },
+
+  async savePrefs(partial: Partial<DesktopPrefs>): Promise<DesktopPrefs> {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.savePrefs(partial);
+    const cur = await this.loadPrefs();
+    const next = { ...cur, ...partial };
+    try {
+      localStorage.setItem('jarvis_v06_prefs', JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+    return next;
+  },
+
+  togglePet(show: boolean) {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.togglePet(show);
+    return Promise.resolve({ ok: false, open: false });
+  },
+
+  setPetState(state: OrbState, mode: string, caption?: string) {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.setPetState({ state, mode, caption });
+    return Promise.resolve({ ok: false });
+  },
+
+  pickDocument(): Promise<{
+    ok: boolean;
+    cancelled?: boolean;
+    filename?: string;
+    sizeBytes?: number;
+    contentBase64?: string;
+    errorCode?: string;
+    message?: string;
+  }> {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.pickDocument();
+    return Promise.resolve({ ok: false, cancelled: true });
+  },
+
+  emergencyStop(): Promise<{ ok: boolean; cancelledCount: number; errorCode?: string; message?: string }> {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.emergencyStop();
+    return Promise.resolve({ ok: false, cancelledCount: 0, message: 'Electron required for emergency stop IPC.' });
+  },
+
+  health: () => callApi<HealthInfo>('GET', '/health', undefined, { timeoutMs: 4000 }),
+  ready: () => callApi<ReadyInfo>('GET', '/ready', undefined, { timeoutMs: 5000 }),
+  version: () => callApi<{ version: string; prd: string; no_local_models: boolean }>('GET', '/api/version'),
+  systemStatus: () => callApi<{ ok: boolean; status?: { telemetry?: Record<string, Record<string, number>> } }>('GET', '/api/system/status'),
+  devices: () => callApi<{ count: number; devices: DeviceItem[] }>('GET', '/api/devices'),
+  skills: () => callApi<SkillsResponse>('GET', '/api/skills'),
+  providersCaps: () => callApi<{ paid_usage_enabled: boolean; providers: ProviderCapItem[] }>('GET', '/api/providers/capabilities'),
+  channelsStatus: () => callApi<{ channels: Array<Record<string, unknown>> }>('GET', '/api/channels/status'),
+  adaptersStatus: () => callApi<Record<string, unknown>>('GET', '/api/adapters/status'),
+  schedulerStatus: () => callApi<Record<string, unknown>>('GET', '/api/scheduler/status'),
+
+  sendChat: (text: string, target: TargetDevice, conversationId: string | null, allowCloudChat = false, requestId?: string) =>
+    callApi<ChatResult>('POST', '/api/chat', {
+      text,
+      target,
+      conversation_id: conversationId || undefined,
+      allow_cloud_chat: allowCloudChat,
+      request_id: requestId || makeReqId('chat'),
+    }),
+
+  sendCommand: (text: string, target: TargetDevice, idempotencyKey?: string) => {
+    const key = idempotencyKey || makeReqId('cmd');
+    return callApi<{ ok: boolean; reply: string; task?: TaskItem; error_code?: string }>('POST', '/api/commands', {
+      text,
+      target,
+      request_id: key,
+      idempotency_key: key,
+      channel: 'desktop_hud',
+    });
+  },
+
+  listTasks: (limit = 30) => callApi<{ count: number; tasks: TaskItem[] }>('GET', `/api/tasks?limit=${limit}`),
+  taskEvents: (taskId: string) => callApi<{ task_id: string; events: TaskEvent[] }>('GET', `/api/tasks/${encodeURIComponent(taskId)}/events`),
+  cancelTask: (taskId: string) => callApi<{ ok: boolean; task: TaskItem }>('POST', `/api/tasks/${encodeURIComponent(taskId)}/cancel`),
+
+  listConversations: (limit = 20) => callApi<{ count: number; conversations: ConversationItem[] }>('GET', `/api/conversations?limit=${limit}`),
+  getConversation: (id: string, limit = 50) => callApi<{ conversation_id: string; messages: ConversationMessage[] }>('GET', `/api/conversations/${encodeURIComponent(id)}?limit=${limit}`),
+
+  memorySearch: (q: string, limit = 8) => callApi<{ count?: number; items?: MemorySearchItem[] }>('GET', `/api/memory/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  memoryWrite: (category: 'fact' | 'preference' | 'project', key: string, content: string, projectId?: string) =>
+    callApi<{ ok: boolean; memory: Record<string, unknown> }>('POST', '/api/memory', {
+      category,
+      key,
+      content,
+      project_id: projectId,
+    }),
+
+  analyzeDocument: (filename: string, contentBase64: string, question: string) =>
+    callApi<DocumentQAResult>('POST', '/api/documents/analyze', {
+      filename,
+      content_base64: contentBase64,
+      question,
+    }, { timeoutMs: 20000 }),
+};

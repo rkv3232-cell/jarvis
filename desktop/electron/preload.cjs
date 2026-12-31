@@ -1,0 +1,34 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('jarvisApi', {
+  isElectron: true,
+  getMeta: () => ipcRenderer.invoke('jarvis:get-meta'),
+  apiRequest: (req) => ipcRenderer.invoke('jarvis:api', req),
+  loadPrefs: () => ipcRenderer.invoke('jarvis:prefs:load'),
+  savePrefs: (partial) => ipcRenderer.invoke('jarvis:prefs:save', partial),
+  togglePet: (show) => ipcRenderer.invoke('jarvis:pet:toggle', Boolean(show)),
+  setPetState: (state) => ipcRenderer.invoke('jarvis:pet:state', state),
+  pickDocument: () => ipcRenderer.invoke('jarvis:doc:pick'),
+  emergencyStop: () => ipcRenderer.invoke('jarvis:emergency-stop'),
+  quitApp: () => ipcRenderer.invoke('jarvis:app:quit'),
+  onVisibilityChange: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_e, data) => cb(Boolean(data && data.hidden));
+    ipcRenderer.on('jarvis:visibility', handler);
+    return () => ipcRenderer.removeListener('jarvis:visibility', handler);
+  },
+  onEmergencyStopRequested: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = () => cb();
+    ipcRenderer.on('jarvis:emergency-stop-requested', handler);
+    return () => ipcRenderer.removeListener('jarvis:emergency-stop-requested', handler);
+  },
+  onMutedChange: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_e, data) => cb(Boolean(data && data.muted));
+    ipcRenderer.on('jarvis:muted', handler);
+    return () => ipcRenderer.removeListener('jarvis:muted', handler);
+  },
+});

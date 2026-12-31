@@ -1,0 +1,225 @@
+export type OrbState =
+  | 'idle'
+  | 'listening'
+  | 'thinking'
+  | 'executing'
+  | 'speaking'
+  | 'success'
+  | 'error';
+
+export type TargetDevice = 'AUTO' | 'LAPTOP' | 'PC' | 'MOBILE';
+export type DisplayMode = 'hud' | 'dock' | 'focus' | 'cockpit';
+export type ActiveTab = 'chat' | 'tasks' | 'memory' | 'skills' | 'settings';
+
+export interface DesktopPrefs {
+  theme: 'dark' | 'light';
+  displayMode: DisplayMode;
+  defaultTarget: TargetDevice;
+  lowResourceMode: boolean;
+  petEnabled: boolean;
+}
+
+export interface DesktopMeta {
+  isElectron: boolean;
+  desktopVersion: string;
+  brainUrl: string;
+  authConfigured: boolean;
+  qaMode: boolean;
+  privacy: {
+    privateCamera: string;
+    voiceCloning: string;
+    localModels: string;
+    paidApis: string;
+  };
+}
+
+export interface ApiEnvelope<T = Record<string, unknown>> {
+  ok: boolean;
+  status: number;
+  errorCode?: string;
+  message?: string;
+  requestId?: string;
+  data?: T;
+}
+
+export interface HealthInfo {
+  ok: boolean;
+  service: string;
+  version: string;
+  uptime_sec: number;
+}
+
+export interface ReadyInfo {
+  ready: boolean;
+  checks: Record<string, boolean>;
+}
+
+export interface TaskItem {
+  task_id: string;
+  request_id: string;
+  action: string;
+  target_resource: string;
+  requested_target: string;
+  resolved_device_id: string | null;
+  state: string;
+  error_code: string | null;
+  message: string;
+  evidence_type: string | null;
+  verified_by: string | null;
+  evidence_passed: boolean | null;
+  evidence_summary: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskEvent {
+  event_id: number;
+  event_type: string;
+  from_state: string | null;
+  to_state: string | null;
+  reason_code: string | null;
+  summary: string;
+  created_at: string;
+}
+
+export interface DeviceItem {
+  device_id: string;
+  device_class: string;
+  display_name: string;
+  connection_state: string;
+  interactive_desktop: boolean;
+  last_heartbeat: string | null;
+  telemetry?: {
+    cpu_percent?: number;
+    ram_percent?: number;
+    ram_available_gb?: number;
+    disk_free_gb?: number;
+  };
+}
+
+export interface SkillStatusItem {
+  name: string;
+  installed: boolean;
+  metadata_valid: boolean;
+  handler_registered: boolean;
+  local_verified: boolean;
+  external_dependency_required: boolean;
+  external_dependency_configured: boolean;
+  full_capability_ready: boolean;
+  blocked: boolean;
+  scope: string;
+  supported_operations: string[];
+  missing_capabilities: string[];
+  notes: string;
+}
+
+export interface SkillsResponse {
+  total: number;
+  handler_registered_count: number;
+  runtime_ready_count: number;
+  local_ready_count: number;
+  full_capability_ready_count: number;
+  skills: SkillStatusItem[];
+}
+
+export interface ChatResult {
+  ok: boolean;
+  conversation_id: string;
+  route: string;
+  provenance: string;
+  reply: string;
+  task?: TaskItem | null;
+  data?: Record<string, unknown>;
+}
+
+export interface ConversationItem {
+  conversation_id: string;
+  title: string;
+  updated_at: string;
+}
+
+export interface ConversationMessage {
+  message_id?: number;
+  role: 'user' | 'assistant';
+  content: string;
+  provenance?: string;
+  created_at?: string;
+}
+
+export interface DocumentAttachment {
+  filename: string;
+  sizeBytes: number;
+  contentBase64: string;
+}
+
+export interface DocumentQAResult {
+  ok: boolean;
+  found?: boolean;
+  filename?: string;
+  parser?: string;
+  answer?: string;
+  evidence_ref?: string | null;
+  exact_quote?: string;
+  conflict_detected?: boolean;
+  injection_detected?: boolean;
+  retrieval_method?: string;
+  error_code?: string;
+  message?: string;
+}
+
+export interface ProviderCapItem {
+  provider_id: string;
+  configured: boolean;
+  model_configured: boolean;
+  streaming: boolean;
+  free_tier: boolean;
+  api_key_env: string;
+  model_env: string;
+  health?: {
+    state?: string;
+    consecutive_failures?: number;
+  };
+}
+
+export interface MemorySearchItem {
+  provenance: string;
+  key?: string;
+  content: string;
+  created_at?: string;
+}
+
+export interface JarvisApiBridge {
+  isElectron: boolean;
+  getMeta: () => Promise<DesktopMeta>;
+  apiRequest: <T = Record<string, unknown>>(req: {
+    method: 'GET' | 'POST';
+    apiPath: string;
+    body?: unknown;
+    timeoutMs?: number;
+    requestId?: string;
+  }) => Promise<ApiEnvelope<T>>;
+  loadPrefs: () => Promise<DesktopPrefs>;
+  savePrefs: (partial: Partial<DesktopPrefs>) => Promise<DesktopPrefs>;
+  togglePet: (show: boolean) => Promise<{ ok: boolean; open: boolean }>;
+  setPetState: (state: { state: OrbState; mode: string; caption?: string }) => Promise<{ ok: boolean }>;
+  pickDocument: () => Promise<{
+    ok: boolean;
+    cancelled?: boolean;
+    filename?: string;
+    sizeBytes?: number;
+    contentBase64?: string;
+    errorCode?: string;
+    message?: string;
+  }>;
+  emergencyStop: () => Promise<{ ok: boolean; cancelledCount: number; errorCode?: string; message?: string }>;
+  quitApp: () => Promise<void>;
+  onVisibilityChange: (cb: (hidden: boolean) => void) => () => void;
+  onEmergencyStopRequested: (cb: () => void) => () => void;
+  onMutedChange: (cb: (muted: boolean) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    jarvisApi?: JarvisApiBridge;
+  }
+}

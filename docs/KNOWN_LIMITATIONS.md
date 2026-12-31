@@ -1,12 +1,11 @@
-# JARVIS v0.5.1 — Known Limitations & Honest Blockers
+# JARVIS v0.6.0 — Known Limitations & Honest Blockers
 
-1. **External Agent Stacks Not Installed on Laptop:** `Hermes Agent`, `OpenClaw`, `OpenSky`, `Open Skydive`, `NVIDIA NOCA`, `NemoClaw`, and `OpenShell` have verified adapter boundaries + cycle guards only; none are installed or live-tested on this Laptop.
-2. **Physical Dual-Machine Mesh Pending:** `WS /ws/node` `RemoteTransport` is verified via a real **3-process localhost** test; physical **Laptop ↔ RAJ PC** execution over Tailscale/private LAN awaits RAJ PC coming online.
-3. **Live Cloud AI Calls Blocked:** `GROQ_API_KEY` and `OPENROUTER_API_KEY` are absent on Laptop; `GEMINI_API_KEY` free-tier model authorization is unconfirmed; zero paid API usage is permitted. Full `/api/chat` → HTTP provider path is verified via real local mock transports.
-4. **Live Telegram Polling Not Run:** Bot token and owner chat ID are not configured in this shell; polling stays opt-in only to protect single-receiver ownership. All 15 slash commands are verified against a mock HTTP receiver.
-5. **Document Reader Uses Deterministic Keyword Retrieval:** No local LLM, local OCR (scanned PDFs rejected), or local embedding models in v1.0 (`no_local_models=true`). Retrieval method is always labeled `deterministic_keyword_overlap`.
-6. **Skill Scope Boundaries:** `research-brief` covers public RSS/Atom & approved URLs (no general keyword web search without `TAVILY_API_KEY`). `study-helper` covers 3 predefined topics without cloud AI. `raj-video-lab` is draft-only. `coding-assistant` is `git_status` read-only.
-7. **Desktop App Missing `package.json` / Vite Shell:** Recovered React/Electron source exists in local backups (`docs/DESKTOP_RECOVERY_REPORT.md`) and still targets legacy `/api/omega/*` paths.
-8. **External `mcp` PyPI SDK:** Not installed in the main system Python on Laptop (keeps `C:` clean at `~6.18 GB` free). Interoperability was independently verified using official `mcp 2.4.1` inside a separate isolated QA venv on `D:`.
-9. **Voice Cloning & Private Camera:** Intentionally **ON HOLD** / **OFF** per safety rules.
-10. **Windows Disk Constraint (Laptop):** `C:` has `~6.18 GB` free — avoid system-wide installs or Docker/WSL images on Laptop.
+1. **RAJ PC Offline:** Cross-machine physical `Laptop ↔ RAJ PC` `WS /ws/node` execution awaits RAJ PC coming online.
+2. **External Agents Not Installed on Laptop:** `Hermes`, `OpenClaw`, `OpenSky`, `Open Skydive`, `NOCA`, `NemoClaw`, `OpenShell` remain adapter boundaries only.
+3. **Live Cloud AI Blocked:** `GROQ`/`OPENROUTER` keys missing; `GEMINI` free-tier model unconfirmed; zero paid API usage enabled.
+4. **Live Telegram Polling Not Run:** Credentials absent; single-receiver safety enforced.
+5. **Streaming SSE UI Reader Pending (Phase 06B-2):** Backend `/api/chat/stream` is ready; desktop renderer currently uses `/api/chat`.
+6. **Desktop Packaging (Portable `.exe`):** Runs cleanly via `scripts/start_desktop.ps1` using `desktop/node_modules/electron/dist/electron.exe`; `electron-builder` NSIS/portable packaging deferred to Phase 06B-2 to avoid large extra downloads on `C:`/`D:`.
+7. **Voice Mic / TTS & Camera:** Voice cloning **ON HOLD**, private camera **OFF**, zero local AI/OCR/voice models.
+8. **Old `D:\AI-Assistant-App` Skeleton Corrupt:** Missing `resources.pak` & `chrome_100_percent.pak`; doctor/launcher now explicitly verify `resources.pak` before trusting any Electron binary.
+9. **Electron Memory Footprint:** Full Electron 35 multi-process tree measures `405.2 MB` RSS (normal for Chromium; Low-Resource Mode pauses orb rendering when idle/hidden).
