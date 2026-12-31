@@ -19,6 +19,8 @@ interface ChatPanelProps {
   onToggleCloudChat: (next: boolean) => void;
   onAttach: (doc: DocumentAttachment | null) => void;
   onSend: (text: string) => Promise<void>;
+  onStopStream?: () => Promise<void>;
+  streamStatus?: string | null;
   onSelectConversation: (convId: string) => Promise<void>;
   onNewConversation: () => void;
   onValidationError: (msg: string) => void;
@@ -36,6 +38,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onToggleCloudChat,
   onAttach,
   onSend,
+  onStopStream,
+  streamStatus,
   onSelectConversation,
   onNewConversation,
   onValidationError,
@@ -210,15 +214,27 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               Cloud AI
             </label>
           </div>
-          <button
-            type="button"
-            className="btn btn-active"
-            data-testid="chat-send-btn"
-            disabled={sending}
-            onClick={() => void handleSubmit()}
-          >
-            {sending ? 'Sending...' : 'Send'}
-          </button>
+          <div className="toolbar-group">
+            {sending && onStopStream && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                data-testid="stop-generation-btn"
+                onClick={() => void onStopStream()}
+              >
+                Stop Gen
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-active"
+              data-testid="chat-send-btn"
+              disabled={sending}
+              onClick={() => void handleSubmit()}
+            >
+              {sending ? (streamStatus || 'Streaming...') : 'Send'}
+            </button>
+          </div>
         </div>
       </div>
     </>

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime
-from typing import Any, Callable, Optional
+from typing import Any, AsyncIterator, Callable, Optional
 
 from providers.base import (
     BaseCloudProvider,
@@ -125,6 +126,163 @@ class ProviderRegistry:
             "Koi bhi authorized cloud provider available nahi hai.",
             provider_id="none",
         )
+
+    async def stream_with_route(
+        self,
+        provider_order: list[str],
+        request: ProviderRequest,
+        *,
+        allow_fallback_on_private: bool = False,
+        now: Optional[datetime] = None,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """Yield genuine incremental events: ('meta', ...), ('delta', ...), ('error', ...), ('cancelled', ...), ('done', ...)."""
+        import time as _time
+
+        t0 = _time.perf_counter()
+        ttft_ms: Optional[float] = None
+        last_error: Optional[ProviderError] = None
+        # Bound context length safely so oversized histories never blow provider token windows
+        trimmed_msgs = list(request.messages[-10:])
+        req = ProviderRequest(
+            messages=trimmed_msgs,
+            system_prompt=request.system_prompt,
+            model=request.model,
+            temperature=request.temperature,
+            max_tokens=request.max_tokens,
+            timeout_sec=request.timeout_sec,
+            contains_private_context=request.contains_private_context,
+            cancel_event=request.cancel_event,
+        )
+
+        for idx, pid in enumerate(provider_order):
+            provider = self._providers.get(pid)
+            if provider is None:
+                continue
+            if req.contains_private_context and idx > 0 and not allow_fallback_on_private:
+                err = ProviderError(
+                    ProviderErrorCode.PRIVACY_REROUTE_BLOCKED,
+                    "Private context ko silently doosre provider par forward nahi kiya jata.",
+                    provider_id=pid,
+                )
+                yield ("error", err.to_dict())
+                return
+            if not provider.free_tier and not self.paid_usage_enabled:
+                last_error = ProviderError(
+                    ProviderErrorCode.PAID_USAGE_DISABLED,
+                    f"{pid}: paid usage disabled by default.",
+                    provider_id=pid,
+                )
+                continue
+            if not provider.is_configured():
+                last_error = ProviderError(
+                    ProviderErrorCode.MISSING_CREDENTIALS,
+                    f"{pid}: credentials missing.",
+                    provider_id=pid,
+                )
+                continue
+            can_call, reason = self.tracker.can_call(pid, now=now)
+            if not can_call:
+                last_error = ProviderError(
+                    ProviderErrorCode.RATE_LIMITED,
+                    f"{pid}: skipped ({reason}).",
+                    provider_id=pid,
+                    retryable=True,
+                )
+                continue
+
+            if req.cancel_event and req.cancel_event.is_set():
+                yield ("cancelled", {"provider_id": pid, "reason": "cancelled_before_start"})
+                return
+
+            caps = provider.capabilities()
+            try:
+                model_id = provider.resolve_model(req.model)
+            except ProviderError as exc:
+                self.tracker.record_failure(pid, exc.code.value, now=now)
+                last_error = exc
+                continue
+
+            yield (
+                "meta",
+                {
+                    "provider_id": pid,
+                    "model": model_id,
+                    "streaming": bool(caps.streaming),
+                    "buffered": (not caps.streaming),
+                },
+            )
+
+            emitted_any = False
+            total_chars = 0
+            try:
+                if caps.streaming:
+                    async for delta in provider.stream_generate(req):
+                        if req.cancel_event and req.cancel_event.is_set():
+                            yield (
+                                "cancelled",
+                                {
+                                    "provider_id": pid,
+                                    "partial_chars": total_chars,
+                                    "ttft_ms": ttft_ms,
+                                },
+                            )
+                            return
+                        if ttft_ms is None:
+                            ttft_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+                        emitted_any = True
+                        total_chars += len(delta)
+                        yield ("delta", {"text": delta})
+                else:
+                    # Explicit buffered fallback labeling for non-streaming providers
+                    resp = await provider.generate(req)
+                    ttft_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+                    emitted_any = True
+                    total_chars = len(resp.text)
+                    yield ("delta", {"text": resp.text, "buffered": True})
+
+                if not emitted_any:
+                    raise ProviderError(
+                        ProviderErrorCode.EMPTY_RESPONSE,
+                        f"{pid}: empty stream returned.",
+                        provider_id=pid,
+                    )
+
+                self.tracker.record_success(pid, now=now)
+                yield (
+                    "done",
+                    {
+                        "ok": True,
+                        "provider_id": pid,
+                        "model": model_id,
+                        "ttft_ms": ttft_ms,
+                        "total_ms": round((_time.perf_counter() - t0) * 1000.0, 2),
+                        "chars": total_chars,
+                    },
+                )
+                return
+            except ProviderError as exc:
+                if exc.code == ProviderErrorCode.CANCELLED:
+                    yield ("cancelled", {"provider_id": pid, "partial_chars": total_chars, "ttft_ms": ttft_ms})
+                    return
+                self.tracker.record_failure(pid, exc.code.value, now=now)
+                last_error = exc
+                if emitted_any:
+                    # Mid-stream failure: never restart silently on another provider and duplicate text!
+                    yield ("error", {**exc.to_dict(), "mid_stream": True, "partial_chars": total_chars})
+                    return
+                if req.contains_private_context and not allow_fallback_on_private:
+                    yield ("error", exc.to_dict())
+                    return
+                # Small bounded backoff before trying next provider on transient failure
+                if exc.retryable:
+                    await asyncio.sleep(0.05)
+
+        final_err = last_error or ProviderError(
+            ProviderErrorCode.PROVIDER_UNAVAILABLE,
+            "Koi bhi authorized cloud provider available nahi hai.",
+            provider_id="none",
+        )
+        yield ("error", final_err.to_dict())
 
     async def aclose(self) -> None:
         for p in self._providers.values():

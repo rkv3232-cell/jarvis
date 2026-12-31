@@ -86,6 +86,14 @@ export const TasksPanel: React.FC<TasksPanelProps> = ({ tasks, target, onRefresh
           <button type="button" className="btn" onClick={() => void onRunQuickCommand('Calculator kholo', 'Verified Calculator')}>
             Launch Calc ({target})
           </button>
+          <button
+            type="button"
+            className="btn btn-active"
+            data-testid="run-qa-editor-btn"
+            onClick={() => void onRunQuickCommand('QA editor test chalao', 'Safe Win32 UIA QA Editor')}
+          >
+            QA Editor UIA ({target})
+          </button>
         </div>
       </div>
 
@@ -110,9 +118,9 @@ export const TasksPanel: React.FC<TasksPanelProps> = ({ tasks, target, onRefresh
                   Target: {t.requested_target} {t.resolved_device_id ? `• Device: ${t.resolved_device_id}` : ''}
                 </div>
                 {t.message && <div className="muted">{t.message}</div>}
-                {t.evidence_summary && (
-                  <div className="muted mono" style={{ color: t.evidence_passed ? 'var(--ok)' : 'var(--warn)' }}>
-                    Verifier ({t.verified_by || 'unknown'}): {t.evidence_summary}
+                {t.evidence?.summary && (
+                  <div className="muted mono" style={{ color: t.evidence.passed ? 'var(--ok)' : 'var(--warn)' }}>
+                    Verifier ({t.evidence.verified_by || 'unknown'}): {t.evidence.summary}
                   </div>
                 )}
                 {t.error_code && (

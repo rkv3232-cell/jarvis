@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { VoiceCoreVisualizer } from './components/VoiceCoreVisualizer';
 import { ChatPanel } from './components/panels/ChatPanel';
 import { TasksPanel } from './components/panels/TasksPanel';
@@ -69,7 +69,11 @@ export default function App() {
   const [attachment, setAttachment] = useState<DocumentAttachment | null>(null);
   const [allowCloudChat, setAllowCloudChat] = useState(false);
   const [sending, setSending] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
+  const [wsStatus, setWsStatus] = useState<string>('disconnected');
   const [chatError, setChatError] = useState<string | null>(null);
+  const activeStreamIdRef = useRef<string | null>(null);
+  const streamMetaRef = useRef<{ convId?: string; prov?: string; buffered?: boolean; startAt?: number; ttftMs?: number }>({});
 
   const updatePrefs = useCallback(async (partial: Partial<DesktopPrefs>) => {
     const next = await jarvisClient.savePrefs(partial);
@@ -125,6 +129,7 @@ export default function App() {
       const [m, p] = await Promise.all([jarvisClient.getMeta(), jarvisClient.loadPrefs()]);
       setMeta(m);
       setPrefs(p);
+      if (m.wsStatus) setWsStatus(m.wsStatus);
       await refreshAll();
     })();
   }, [refreshAll]);
@@ -142,6 +147,83 @@ export default function App() {
     const unsubStop = window.jarvisApi?.onEmergencyStopRequested?.(() => {
       void handleEmergencyStop();
     });
+    const unsubWsStatus = window.jarvisApi?.onWsStatus?.((st) => {
+      setWsStatus(st);
+      if (st === 'connected') {
+        void jarvisClient.listTasks(30).then((r) => {
+          if (r.ok && r.data) setTasks(r.data.tasks || []);
+        });
+      }
+    });
+    const unsubTaskEv = window.jarvisApi?.onTaskEvent?.(() => {
+      void jarvisClient.listTasks(30).then((r) => {
+        if (r.ok && r.data) setTasks(r.data.tasks || []);
+      });
+    });
+    const unsubStream = window.jarvisApi?.onStreamEvent?.((ev) => {
+      if (!activeStreamIdRef.current || ev.streamId !== activeStreamIdRef.current) return;
+      const d = ev.data || {};
+      if (ev.event === 'meta') {
+        streamMetaRef.current.convId = String(d.conversation_id || '');
+        streamMetaRef.current.prov = String(d.provenance || 'model_generated');
+        streamMetaRef.current.buffered = Boolean(d.buffered);
+        if (d.conversation_id) setActiveConversationId(String(d.conversation_id));
+        setStreamStatus(d.buffered ? 'Buffered...' : 'Streaming...');
+      } else if (ev.event === 'delta') {
+        const chunk = String(d.text || '');
+        if (streamMetaRef.current.ttftMs === undefined && streamMetaRef.current.startAt) {
+          streamMetaRef.current.ttftMs = Math.round(performance.now() - streamMetaRef.current.startAt);
+        }
+        setMessages((prev) => {
+          if (prev.length === 0 || prev[prev.length - 1].role !== 'assistant' || prev[prev.length - 1].message_id !== -999) {
+            return [...prev, { message_id: -999, role: 'assistant', content: chunk, provenance: streamMetaRef.current.prov || 'streaming' }];
+          }
+          const copy = [...prev];
+          copy[copy.length - 1] = { ...copy[copy.length - 1], content: copy[copy.length - 1].content + chunk };
+          return copy;
+        });
+      } else if (ev.event === 'done') {
+        activeStreamIdRef.current = null;
+        setSending(false);
+        setStreamStatus(null);
+        setOrbState(d.ok === false ? 'idle' : 'success');
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === -999
+              ? {
+                  ...m,
+                  message_id: Date.now(),
+                  provenance: `${String(d.provenance || streamMetaRef.current.prov || 'jarvis')}${streamMetaRef.current.ttftMs ? ` • TTFT ${streamMetaRef.current.ttftMs}ms` : ''}${streamMetaRef.current.buffered ? ' • buffered' : ' • stream'}`,
+                }
+              : m,
+          ),
+        );
+        void refreshAll();
+      } else if (ev.event === 'cancelled') {
+        activeStreamIdRef.current = null;
+        setSending(false);
+        setStreamStatus(null);
+        setOrbState('idle');
+        setCaption('Generation stopped by user.');
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === -999 ? { ...m, message_id: Date.now(), provenance: 'cancelled_partial' } : m,
+          ),
+        );
+      } else if (ev.event === 'error') {
+        activeStreamIdRef.current = null;
+        setSending(false);
+        setStreamStatus(null);
+        const msg = String(d.message || d.code || 'Stream error');
+        setChatError(msg);
+        setOrbState('error');
+        setCaption(msg);
+        setMessages((prev) => [
+          ...prev.map((m) => (m.message_id === -999 ? { ...m, message_id: Date.now(), provenance: 'partial_error' } : m)),
+          { role: 'assistant', content: `Sir, provider error (${String(d.code || 'ERR')}): ${msg}`, provenance: 'provider_error' },
+        ]);
+      }
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && !e.altKey && !e.shiftKey) {
         if (e.key === '1') setActiveTab('chat');
@@ -157,14 +239,17 @@ export default function App() {
     return () => {
       unsubVis?.();
       unsubStop?.();
+      unsubWsStatus?.();
+      unsubTaskEv?.();
+      unsubStream?.();
       window.removeEventListener('keydown', onKey);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefs.displayMode, updatePrefs]);
 
-  // Lightweight polling only when visible & connected (15s interval, zero thrashing)
+  // Polling fallback ONLY when real-time WS /ws/tasks is disconnected
   useEffect(() => {
-    if (windowHidden) return;
+    if (windowHidden || wsStatus === 'connected') return;
     const timer = setInterval(() => {
       if (connected) {
         void jarvisClient.listTasks(30).then((r) => {
@@ -173,7 +258,7 @@ export default function App() {
       }
     }, 15000);
     return () => clearInterval(timer);
-  }, [connected, windowHidden]);
+  }, [connected, windowHidden, wsStatus]);
 
   const handleEmergencyStop = async () => {
     setOrbState('error');
@@ -237,6 +322,29 @@ export default function App() {
         return;
       }
 
+      // Prefer genuine progressive SSE streaming through Electron IPC when available
+      if (!attachment && window.jarvisApi?.startChatStream) {
+        const sid = jarvisClient.makeReqId('stream');
+        activeStreamIdRef.current = sid;
+        streamMetaRef.current = { startAt: performance.now() };
+        setStreamStatus('Connecting...');
+        const startRes = await window.jarvisApi.startChatStream({
+          streamId: sid,
+          text,
+          conversation_id: activeConversationId || undefined,
+          target: prefs.defaultTarget,
+          allow_cloud_chat: allowCloudChat,
+        });
+        if (!startRes.ok) {
+          activeStreamIdRef.current = null;
+          setSending(false);
+          setStreamStatus(null);
+          setChatError(startRes.errorCode || 'STREAM_START_FAILED');
+          setOrbState('error');
+        }
+        return;
+      }
+
       const res = await jarvisClient.sendChat(text, prefs.defaultTarget, activeConversationId, allowCloudChat);
       if (!res.ok || !res.data) {
         const msg = res.message || res.errorCode || 'Backend request failed.';
@@ -255,7 +363,14 @@ export default function App() {
       setCaption(data.reply.slice(0, 120));
       void refreshAll();
     } finally {
-      setSending(false);
+      if (!activeStreamIdRef.current) setSending(false);
+    }
+  };
+
+  const handleStopStream = async () => {
+    const sid = activeStreamIdRef.current;
+    if (sid && window.jarvisApi?.stopChatStream) {
+      await window.jarvisApi.stopChatStream(sid);
     }
   };
 
@@ -284,6 +399,9 @@ export default function App() {
           <span className="brand-title">J.A.R.V.I.S 08</span>
           <span className={`pill ${connected ? 'pill-ok' : 'pill-err'}`} data-testid="conn-badge">
             {connected ? `ONLINE v${backendVersion || '?'}` : 'OFFLINE'}
+          </span>
+          <span className={`pill mono ${wsStatus === 'connected' ? 'pill-ok' : ''}`} data-testid="ws-badge">
+            WS: {wsStatus.toUpperCase()}
           </span>
           {telemetry.ram !== undefined && (
             <span className="pill mono">RAM {telemetry.ram}% • CPU {telemetry.cpu ?? 0}%</span>
@@ -412,6 +530,8 @@ export default function App() {
               onToggleCloudChat={setAllowCloudChat}
               onAttach={setAttachment}
               onSend={handleSendChat}
+              onStopStream={handleStopStream}
+              streamStatus={streamStatus}
               onSelectConversation={handleSelectConversation}
               onNewConversation={() => {
                 setActiveConversationId(null);

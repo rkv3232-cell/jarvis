@@ -276,6 +276,13 @@ def test_cloud_provider_full_api_chat_and_stream_path(tmp_path: Path) -> None:
         body = json.loads(request.content.decode("utf-8"))
         seen_payloads.append(body)
         last_msg = body["messages"][-1]["content"]
+        if body.get("stream"):
+            sse_body = (
+                f'data: {json.dumps({"choices": [{"delta": {"content": "MockStream: "}}]})}\n\n'
+                f'data: {json.dumps({"choices": [{"delta": {"content": last_msg}}]})}\n\n'
+                'data: [DONE]\n\n'
+            )
+            return httpx.Response(200, text=sse_body, headers={"Content-Type": "text/event-stream"})
         return httpx.Response(
             200,
             json={
@@ -302,7 +309,7 @@ def test_cloud_provider_full_api_chat_and_stream_path(tmp_path: Path) -> None:
     )
     headers = {"Authorization": "Bearer tok-cloud"}
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "0.5.1"
+        assert client.get("/api/version").json()["version"] == "0.6.1"
         r1 = client.post(
             "/api/chat",
             json={"text": "Aaj mera plan Hinglish mein explain karo.", "allow_cloud_chat": True},

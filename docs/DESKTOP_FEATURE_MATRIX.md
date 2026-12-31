@@ -1,22 +1,18 @@
-# J.A.R.V.I.S 08 Desktop Feature Matrix (v0.6.0)
+# J.A.R.V.I.S 08 Desktop Feature Matrix (v0.6.1)
 
 | Feature | Status | Backend Route / Mechanism | Notes |
 | :--- | :---: | :--- | :--- |
-| J.A.R.V.I.S 08 Vector Canvas Orb (7 states) | **Working** | `VoiceCoreVisualizer.tsx` | `idle/listening/thinking/executing/speaking/success/error` + Low-CPU & hidden pause |
-| Multiline Command Input + Shortcuts | **Working** | `Enter` send, `Shift+Enter` newline, `Ctrl+1..5`, `Esc` | Window-scoped safe shortcuts only |
-| Empty Command Safe Rejection | **Working** | Client validation + backend `422` | Honest alert without crashing |
-| Chat History + Conversation Switcher | **Working** | `GET /api/conversations`, `/api/conversations/{id}` | Scoped to authenticated owner |
-| Chat Search + No-Match State | **Working** | Client filter with `[data-testid="chat-no-match"]` | Honest `"No matching messages found"` |
-| Document Attachments (7 formats) | **Working** | `POST /api/documents/analyze` (5 MB max) | Real file bytes (base64), ref citations, prompt-injection note |
-| Target Selector (`AUTO/LAPTOP/PC/MOBILE`) | **Working** | `POST /api/chat` & `/api/commands` | Offline PC shows warning banner; **never** falls back to Laptop |
-| Task Center + Filters + Events + Cancel | **Working** | `/api/tasks`, `/events`, `/cancel` | Shows independent `VerificationEvidence` before `COMPLETED` |
-| Scoped Memory Save & Restart Recall | **Working** | `POST /api/memory`, `GET /api/memory/search` | Persists in SQLite across full app relaunch |
-| Skills & Honest Capability Explorer | **Working** | `GET /api/skills` | `10` local / **`7/10` `full_capability_ready`**, lists missing capabilities |
-| Providers, Channels & Adapters Status | **Working** | `/api/providers/capabilities`, `/api/channels/status`, `/api/adapters/status` | Zero secret values exposed |
-| Settings + Dark/Light Theme Persistence | **Working** | Electron `userData` JSON (`jarvis_desktop_prefs.json`) | Zero tokens stored in prefs |
-| `HUD`, `Dock`, `Focus`, `Cockpit` Modes | **Working** | CSS grid/flex + `mode-*` class | Responsive narrow-window stack |
-| Floating Desktop Pet (HUD Companion) | **Working** | `electron/hud.html` + `hud.js` + `hudPreload.cjs` | `Open`, `Mute`, `Stop` buttons synced with orb state |
-| Emergency Stop | **Working** | `jarvis:emergency-stop` IPC | Cancels active JARVIS-owned tasks only |
-| Streaming SSE AI Responses | **Partial** | `POST /api/chat/stream` (backend ready) | Renderer currently uses `/api/chat`; SSE UI reader queued for Phase 06B-2 |
-| Voice Mic / TTS | **On Hold / Deferred** | Cloud-only policy | Voice cloning ON HOLD; zero local voice models installed |
-| Private Camera / Silent Capture | **Disabled (Policy)** | Intentionally removed from IPC | Strict privacy guardrail |
+| Genuine Progressive SSE Streaming | **Working** | `POST /api/chat/stream` → `main.cjs` → `ChatPanel` | Incremental deltas, `TTFT` badge, `Stop Gen` button, `buffered` fallback label |
+| Real-Time `WS /ws/tasks` Push | **Working** | RFC 6455 Node client in `main.cjs` | Bearer header, bounded backoff (`1–15 s`), dedup, snapshot reconcile, polling fallback only when disconnected |
+| Conversation Continuity & Name Recall | **Working** | `ConversationEngine` + `IntentRouter` | Name save/recall, previous task status, PC offline truth, shorten follow-up |
+| Safe Win32 UIA QA Editor Button | **Working** | `TasksPanel` → `POST /api/commands` → `windows_uia.py` | Verified independently in `TaskJournal` (`verified_by=windows_uia_controller`) |
+| Task Center Evidence Viewer | **Working** | Reads nested `task.evidence` | Shows `verified_by`, `summary`, green/amber pass status |
+| Emergency Stop | **Working** | Aborts active SSE streams + cancels active tasks | Independently verified `READY → cancelled` in `TaskJournal` |
+| Offline PC Guard | **Working** | `target=PC` | Backend honestly blocks (`blocked`/`waiting_for_device`); zero Laptop fallback |
+| Document Attachments (7 formats) | **Working** | `POST /api/documents/analyze` | Real file bytes, citations, conflict/injection flags |
+| Scoped Memory + Full Backend Restart | **Working** | SQLite FTS5 + Preferences | Survives fresh backend process restart + Electron relaunch |
+| Dark/Light Theme & 4 Modes | **Working** | Electron `userData` JSON | `HUD`, `Dock`, `Focus`, `Cockpit` + Low-CPU pause |
+| Floating Companion Pet | **Working** | `electron/hud.html` | `Open`, `Mute`, `Stop` synced with orb |
+| Live Cloud AI Generation | **Blocked** | `providers/` ready | `GROQ`/`OPENROUTER` missing; `GEMINI` discovery returned `PROVIDER_UNAVAILABLE` |
+| 3D Robot `.glb` Avatar | **Not Recoverable** | `docs/AVATAR_RECOVERY.md` | `0` `.glb/.gltf` assets in approved backups; 2D Canvas Orb preserved |
+| Private Camera / Voice Cloning | **Disabled / On Hold** | Policy locked | Zero local AI/OCR/voice models |

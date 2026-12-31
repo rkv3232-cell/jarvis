@@ -65,7 +65,7 @@ from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.provider_registry import ProviderRegistry
 
-CORE_VERSION = "0.5.1"
+CORE_VERSION = "0.6.1"
 
 
 class ReminderCreateBody(BaseModel):
@@ -563,26 +563,33 @@ def create_app(
     ) -> StreamingResponse:
         req_id = body.request_id or getattr(request.state, "request_id", f"chat-{uuid.uuid4().hex[:10]}")
         route_chain = _default_cloud_route() if body.allow_cloud_chat else None
-        result = await engine.process_message(
-            actor=actor,
-            text=body.text,
-            conversation_id=body.conversation_id,
-            target=body.target,
-            request_id=req_id,
-            allow_cloud_chat=body.allow_cloud_chat,
-            cloud_route=route_chain,
-        )
+        cancel_ev = asyncio.Event()
 
         async def _sse():
-            meta = {"conversation_id": result["conversation_id"], "route": result["route"], "provenance": result["provenance"]}
-            yield f"event: meta\ndata: {json.dumps(meta, ensure_ascii=False)}\n\n"
-            text = result["reply"]
-            for i in range(0, len(text), 48):
-                chunk = {"delta": text[i : i + 48]}
-                yield f"event: chunk\ndata: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-            yield f"event: done\ndata: {json.dumps({'ok': result['ok']}, ensure_ascii=False)}\n\n"
+            try:
+                async for ev_type, payload in engine.stream_message(
+                    actor=actor,
+                    text=body.text,
+                    conversation_id=body.conversation_id,
+                    target=body.target,
+                    request_id=req_id,
+                    allow_cloud_chat=body.allow_cloud_chat,
+                    cloud_route=route_chain,
+                    cancel_event=cancel_ev,
+                ):
+                    if await request.is_disconnected():
+                        cancel_ev.set()
+                        break
+                    yield f"event: {ev_type}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            except asyncio.CancelledError:
+                cancel_ev.set()
+                raise
 
-        return StreamingResponse(_sse(), media_type="text/event-stream")
+        return StreamingResponse(
+            _sse(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/api/conversations")
     async def list_conversations(

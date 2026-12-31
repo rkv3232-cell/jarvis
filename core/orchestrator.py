@@ -86,6 +86,20 @@ def classify_deterministic_intent(text: str) -> Optional[DeterministicIntent]:
                 params={"task_id": tid},
             )
 
+    # Safe independent Windows UIA QA editor action (zero interference with user apps)
+    if any(p in low for p in ("qa editor", "external qa", "uia test", "windows uia")):
+        return DeterministicIntent(
+            intent="qa.external_uia_editor",
+            action="app.launch",
+            route="native_windows",
+            is_read_only=False,
+            has_side_effect=True,
+            requires_device=True,
+            requires_interactive_desktop=True,
+            target_resource="qa_editor_uia",
+            params={"operation": "run_external_qa_editor_flow"},
+        )
+
     # Handle explicit negation correction like "Nahi, Calculator nahi, Notepad kholo"
     if "notepad" in low and any(v in low for v in ("kholo", "open", "chalao", "launch", "खोलो")):
         return DeterministicIntent(

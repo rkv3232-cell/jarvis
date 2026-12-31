@@ -17,9 +17,19 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.6.0';
+const DESKTOP_VERSION = '0.6.1';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
+const http = require('node:http');
+const https = require('node:https');
+
+const activeStreams = new Map(); // streamId -> AbortController
+let taskWsSocket = null;
+let taskWsReconnectTimer = null;
+let taskWsBackoffMs = 1000;
+let taskWsStopped = false;
+let taskWsStatus = 'disconnected';
+const seenTaskEventKeys = new Set();
 
 const DEFAULT_PREFS = {
   theme: 'dark',
@@ -265,6 +275,9 @@ function createMainWindow() {
     mainWindow.loadURL('data:text/html,<h2>JARVIS Desktop dist/ missing. Run npm run build first.</h2>');
   }
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    emitTaskWsStatus(taskWsStatus);
+  });
   mainWindow.on('minimize', () => {
     mainWindow?.webContents.send('jarvis:visibility', { hidden: true });
   });
@@ -284,6 +297,7 @@ ipcMain.handle('jarvis:get-meta', () => ({
   desktopVersion: DESKTOP_VERSION,
   brainUrl: config.brainUrl,
   authConfigured: Boolean(config.authToken),
+  wsStatus: taskWsStatus,
   qaMode: config.qaMode,
   privacy: {
     privateCamera: 'OFF',
@@ -349,7 +363,215 @@ ipcMain.handle('jarvis:doc:pick', async () => {
   };
 });
 
+function emitTaskWsStatus(status) {
+  taskWsStatus = status;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('jarvis:ws-status', { status });
+  }
+}
+
+function connectTaskWebSocket() {
+  if (taskWsStopped || !config.authToken || taskWsSocket) return;
+  let parsed;
+  try {
+    parsed = new URL(config.brainUrl);
+  } catch {
+    return;
+  }
+  const mod = parsed.protocol === 'https:' ? https : http;
+  const wsKey = crypto.randomBytes(16).toString('base64');
+  const req = mod.request({
+    hostname: parsed.hostname,
+    port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+    path: '/ws/tasks',
+    method: 'GET',
+    headers: {
+      Connection: 'Upgrade',
+      Upgrade: 'websocket',
+      'Sec-WebSocket-Key': wsKey,
+      'Sec-WebSocket-Version': '13',
+      Authorization: `Bearer ${config.authToken}`,
+    },
+  });
+
+  const scheduleReconnect = () => {
+    taskWsSocket = null;
+    if (taskWsStopped) return;
+    emitTaskWsStatus('reconnecting');
+    if (taskWsReconnectTimer) clearTimeout(taskWsReconnectTimer);
+    const delay = taskWsBackoffMs;
+    taskWsBackoffMs = Math.min(15000, taskWsBackoffMs * 2);
+    taskWsReconnectTimer = setTimeout(connectTaskWebSocket, delay);
+  };
+
+  req.on('upgrade', (_res, socket) => {
+    taskWsSocket = socket;
+    taskWsBackoffMs = 1000;
+    emitTaskWsStatus('connected');
+    let buf = Buffer.alloc(0);
+
+    socket.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      while (buf.length >= 2) {
+        const opcode = buf[0] & 0x0f;
+        let len = buf[1] & 0x7f;
+        let offset = 2;
+        if (len === 126) {
+          if (buf.length < 4) return;
+          len = buf.readUInt16BE(2);
+          offset = 4;
+        } else if (len === 127) {
+          if (buf.length < 10) return;
+          len = Number(buf.readBigUInt64BE(2));
+          offset = 10;
+        }
+        if (buf.length < offset + len) return;
+        const payload = buf.subarray(offset, offset + len);
+        buf = buf.subarray(offset + len);
+        if (opcode === 0x8) {
+          socket.end();
+          return;
+        }
+        if (opcode === 0x1) {
+          try {
+            const msg = JSON.parse(payload.toString('utf8'));
+            if (msg && msg.type === 'task_update' && msg.task_id) {
+              const dedupKey = `${msg.task_id}:${msg.state}:${msg.updated_at || ''}`;
+              if (seenTaskEventKeys.has(dedupKey)) continue;
+              seenTaskEventKeys.add(dedupKey);
+              if (seenTaskEventKeys.size > 300) {
+                const first = seenTaskEventKeys.values().next().value;
+                seenTaskEventKeys.delete(first);
+              }
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('jarvis:task-event', msg);
+              }
+            }
+          } catch {
+            // ignore malformed frame
+          }
+        }
+      }
+    });
+    socket.on('close', scheduleReconnect);
+    socket.on('error', scheduleReconnect);
+  });
+
+  req.on('error', scheduleReconnect);
+  req.on('response', () => scheduleReconnect());
+  req.end();
+}
+
+function stopTaskWebSocket() {
+  taskWsStopped = true;
+  if (taskWsReconnectTimer) {
+    clearTimeout(taskWsReconnectTimer);
+    taskWsReconnectTimer = null;
+  }
+  if (taskWsSocket) {
+    try {
+      taskWsSocket.destroy();
+    } catch {
+      // ignore
+    }
+    taskWsSocket = null;
+  }
+}
+
+ipcMain.handle('jarvis:chat-stream-start', async (_event, payload) => {
+  if (!payload || typeof payload !== 'object' || typeof payload.streamId !== 'string') {
+    return { ok: false, errorCode: 'BAD_STREAM_PAYLOAD' };
+  }
+  const streamId = payload.streamId.slice(0, 80);
+  const prev = activeStreams.get(streamId);
+  if (prev) prev.abort();
+  const controller = new AbortController();
+  activeStreams.set(streamId, controller);
+
+  const sendEv = (eventType, data) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('jarvis:stream-event', { streamId, event: eventType, data });
+    }
+  };
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Request-ID': streamId,
+  };
+  if (config.authToken) headers.Authorization = `Bearer ${config.authToken}`;
+
+  (async () => {
+    try {
+      const resp = await fetch(`${config.brainUrl}/api/chat/stream`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          text: String(payload.text || '').trim(),
+          conversation_id: payload.conversation_id || undefined,
+          target: String(payload.target || 'AUTO'),
+          allow_cloud_chat: Boolean(payload.allow_cloud_chat),
+          request_id: streamId,
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok || !resp.body) {
+        sendEv('error', { code: `HTTP_${resp.status}`, message: `Stream rejected (HTTP ${resp.status})` });
+        return;
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop() || '';
+        for (const blk of blocks) {
+          let evName = 'message';
+          let dataLine = '';
+          for (const ln of blk.split('\n')) {
+            if (ln.startsWith('event:')) evName = ln.slice(6).trim();
+            else if (ln.startsWith('data:')) dataLine += ln.slice(5).trim();
+          }
+          if (!dataLine) continue;
+          try {
+            sendEv(evName, JSON.parse(dataLine));
+          } catch {
+            sendEv(evName, { raw: dataLine });
+          }
+        }
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        sendEv('cancelled', { reason: 'stopped_by_user' });
+      } else {
+        sendEv('error', { code: 'OFFLINE', message: 'Backend stream disconnected.' });
+      }
+    } finally {
+      activeStreams.delete(streamId);
+    }
+  })();
+
+  return { ok: true, streamId };
+});
+
+ipcMain.handle('jarvis:chat-stream-stop', (_event, streamId) => {
+  const controller = activeStreams.get(String(streamId || ''));
+  if (controller) {
+    controller.abort();
+    activeStreams.delete(String(streamId || ''));
+    return { ok: true, stopped: true };
+  }
+  return { ok: true, stopped: false };
+});
+
 ipcMain.handle('jarvis:emergency-stop', async () => {
+  // Abort any active SSE streams immediately too
+  for (const [, ctrl] of activeStreams.entries()) {
+    try { ctrl.abort(); } catch { /* ignore */ }
+  }
+  activeStreams.clear();
   sendPetState({ state: 'error', mode: 'STOP', caption: 'Emergency stop triggered' });
   const listResp = await performBackendFetch({ method: 'GET', apiPath: '/api/tasks?limit=50', timeoutMs: 5000 });
   if (!listResp.ok) {
@@ -390,10 +612,19 @@ ipcMain.on('jarvis-hud:emergency-stop', () => {
 
 app.whenReady().then(() => {
   createMainWindow();
+  connectTaskWebSocket();
   const prefs = loadPrefs();
   if (prefs.petEnabled && !config.qaMode) {
     createPetWindow();
   }
+});
+
+app.on('before-quit', () => {
+  stopTaskWebSocket();
+  for (const [, ctrl] of activeStreams.entries()) {
+    try { ctrl.abort(); } catch { /* ignore */ }
+  }
+  activeStreams.clear();
 });
 
 app.on('window-all-closed', () => {

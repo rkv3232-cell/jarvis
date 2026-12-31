@@ -47,3 +47,11 @@
 - **Launchers:** Added `scripts/{desktop_doctor,start_desktop,stop_desktop}.ps1` (reuses compatible running backend, rejects corrupt Electron).
 - **Verification & Metrics:** `tsc --noEmit && vite build` **PASS** (`2.35s`, `260.85 kB` JS / `80.96 kB` gzip); **`61/61` pytest PASS**; **`16/16` `.ps1` `PARSE_ERRORS=0`**; **`18/18` real Electron `35.7.5` E2E PASS** via CDP (`startup=1530.8 ms`, `tree RSS=405.2 MB`, `shutdown=133.93 ms`); **7 sanitized screenshots** saved locally in `docs/DESKTOP_SCREENSHOTS/` (gitignored).
 - **Next Step:** Phase 06B-2 (SSE streaming UI, `/ws/tasks` push, portable `.exe` on RAJ PC) + live dual-machine cutover.
+
+## 2027-01-01 — Night Agent (Laptop) — Prompt 06B-2 (`v0.6.1` Streaming, WS Push & Gap-Closed E2E)
+- **Genuine Progressive Streaming:** Replaced buffered 48-char split with real incremental `ProviderRegistry.stream_with_route()` → `ConversationEngine.stream_message()` → FastAPI `/api/chat/stream` → Electron `main.cjs` (`AbortController`) → `ChatPanel` (`Stop Gen`, `TTFT` badge, mid-stream/cancel guards, `buffered` fallback label).
+- **Real-Time `WS /ws/tasks`:** Added RFC 6455 Bearer-authenticated WS client in `main.cjs` (bounded backoff, dedup, `did-finish-load` status sync, snapshot reconcile, polling fallback only when disconnected).
+- **Cloud Probe & Avatar Audit:** `GEMINI_API_KEY` discovery returned `PROVIDER_UNAVAILABLE` (`LIVE_API` honestly `BLOCKED`); `GROQ`/`OPENROUTER` missing. `0` `.glb/.gltf` 3D avatar files in approved backups (`docs/AVATAR_RECOVERY.md`).
+- **Conversation & UIA Wiring:** Added name save/recall, previous task status, PC offline truth check, shorten follow-up; wired safe Win32 UIA QA Editor button in `TasksPanel` + fixed nested `t.evidence` display.
+- **Verification & Metrics:** **`65/65` pytest PASS**; desktop build **`1.60 s`**; **`16/16` gap-closed real Electron `35.7.5` E2E PASS** (backend-verified Emergency Stop, Offline PC, Win32 UIA, full backend restart memory recall, zero synthetic secret leaks!). Cold startup **`1001.8 ms`**, tree RSS **`401.62 MB`**, `TTFT` **`82 ms`**.
+- **Next Step:** Phase 06B-3 (`docs/NEXT_PHASE.md`).

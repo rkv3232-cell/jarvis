@@ -166,6 +166,14 @@ class SkillRegistry:
             return self.windows_adapter.launch_calculator()
         if op == "launch_qa_notepad":
             return self.windows_adapter.launch_qa_notepad()
+        if op == "run_external_qa_editor_flow":
+            from adapters.windows_uia import run_external_qa_editor_flow
+
+            return run_external_qa_editor_flow(
+                marker=params.get("marker"),
+                device_id=self.windows_adapter.device_id,
+                simulate_focus_change=bool(params.get("simulate_focus_change", False)),
+            )
         if op == "write_qa_file":
             return self.windows_adapter.write_qa_file(
                 str(params.get("filename", "qa_probe.txt")),

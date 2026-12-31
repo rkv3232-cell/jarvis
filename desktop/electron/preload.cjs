@@ -12,6 +12,26 @@ contextBridge.exposeInMainWorld('jarvisApi', {
   setPetState: (state) => ipcRenderer.invoke('jarvis:pet:state', state),
   pickDocument: () => ipcRenderer.invoke('jarvis:doc:pick'),
   emergencyStop: () => ipcRenderer.invoke('jarvis:emergency-stop'),
+  startChatStream: (payload) => ipcRenderer.invoke('jarvis:chat-stream-start', payload),
+  stopChatStream: (streamId) => ipcRenderer.invoke('jarvis:chat-stream-stop', String(streamId || '')),
+  onStreamEvent: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('jarvis:stream-event', handler);
+    return () => ipcRenderer.removeListener('jarvis:stream-event', handler);
+  },
+  onTaskEvent: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('jarvis:task-event', handler);
+    return () => ipcRenderer.removeListener('jarvis:task-event', handler);
+  },
+  onWsStatus: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_e, data) => cb(String((data && data.status) || 'disconnected'));
+    ipcRenderer.on('jarvis:ws-status', handler);
+    return () => ipcRenderer.removeListener('jarvis:ws-status', handler);
+  },
   quitApp: () => ipcRenderer.invoke('jarvis:app:quit'),
   onVisibilityChange: (cb) => {
     if (typeof cb !== 'function') return () => {};

@@ -24,6 +24,7 @@ export interface DesktopMeta {
   desktopVersion: string;
   brainUrl: string;
   authConfigured: boolean;
+  wsStatus?: string;
   qaMode: boolean;
   privacy: {
     privateCamera: string;
@@ -64,10 +65,13 @@ export interface TaskItem {
   state: string;
   error_code: string | null;
   message: string;
-  evidence_type: string | null;
-  verified_by: string | null;
-  evidence_passed: boolean | null;
-  evidence_summary: string | null;
+  evidence: {
+    evidence_type: string | null;
+    verified_by: string | null;
+    passed: boolean | null;
+    summary: string | null;
+    verified_at: string | null;
+  } | null;
   created_at: string;
   updated_at: string;
 }
@@ -212,6 +216,17 @@ export interface JarvisApiBridge {
     message?: string;
   }>;
   emergencyStop: () => Promise<{ ok: boolean; cancelledCount: number; errorCode?: string; message?: string }>;
+  startChatStream?: (payload: {
+    streamId: string;
+    text: string;
+    conversation_id?: string;
+    target: TargetDevice;
+    allow_cloud_chat: boolean;
+  }) => Promise<{ ok: boolean; streamId?: string; errorCode?: string }>;
+  stopChatStream?: (streamId: string) => Promise<{ ok: boolean; stopped: boolean }>;
+  onStreamEvent?: (cb: (ev: { streamId: string; event: string; data: Record<string, unknown> }) => void) => () => void;
+  onTaskEvent?: (cb: (ev: { task_id: string; state: string; reply?: string; updated_at?: string }) => void) => () => void;
+  onWsStatus?: (cb: (status: string) => void) => () => void;
   quitApp: () => Promise<void>;
   onVisibilityChange: (cb: (hidden: boolean) => void) => () => void;
   onEmergencyStopRequested: (cb: () => void) => () => void;

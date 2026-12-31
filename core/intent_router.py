@@ -40,6 +40,10 @@ class IntentRoute:
     is_follow_up_repeat: bool = False
     is_follow_up_cancel_last: bool = False
     is_previous_utterance: bool = False
+    is_name_recall: bool = False
+    is_last_task_status: bool = False
+    is_pc_truth_check: bool = False
+    is_shorten_last: bool = False
 
 
 def route_user_message(text: str, *, has_document: bool = False) -> IntentRoute:
@@ -60,7 +64,40 @@ def route_user_message(text: str, *, has_document: bool = False) -> IntentRoute:
                 is_short_summary=short_summary,
             )
 
-    if any(k in low for k in ("yaad rakhna", "remember that", "save memory", "note kar lo")):
+    if re.search(r"(?i)(mera\s+naam\s+kya|apna\s+naam\s+kya|what\s+is\s+my\s+name)", raw):
+        return IntentRoute(
+            category=RouteCategory.MEMORY,
+            reason="name_recall",
+            single_word_requested=single_word,
+            is_name_recall=True,
+        )
+
+    if any(k in low for k in ("previous task", "pichhle task ka status", "last task status", "pichhla task kya")):
+        return IntentRoute(
+            category=RouteCategory.DEVICE_STATUS,
+            reason="last_task_status",
+            single_word_requested=single_word,
+            is_last_task_status=True,
+        )
+
+    if re.search(r"(?i)(pc\s+offline|raj\s+pc\s+online|is\s+pc\s+online)", raw):
+        return IntentRoute(
+            category=RouteCategory.DEVICE_STATUS,
+            reason="pc_truth_check",
+            single_word_requested=single_word,
+            is_pc_truth_check=True,
+        )
+
+    if re.search(r"(?i)(isko\s+aur\s+short|aur\s+short\s+karo|make\s+it\s+shorter)", raw):
+        return IntentRoute(
+            category=RouteCategory.CHAT,
+            reason="shorten_last_reply",
+            single_word_requested=single_word,
+            is_short_summary=True,
+            is_shorten_last=True,
+        )
+
+    if any(k in low for k in ("yaad rakhna", "remember that", "save memory", "note kar lo", "yaad rakho")):
         return IntentRoute(
             category=RouteCategory.MEMORY,
             reason="explicit_memory_save",

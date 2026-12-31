@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 
 from core.context_manager import ContextManager
 from core.contracts import IncomingCommand, TargetDevice, UserIdentity
@@ -24,6 +25,7 @@ from providers.base import ProviderError, ProviderRequest
 from providers.provider_registry import ProviderRegistry
 
 _LANG_PREF_RE = re.compile(r"(?i)\b(hinglish|hindi|english)\b")
+_NAME_SAVE_RE = re.compile(r"(?i)(?:mera\s+naam|my\s+name\s+is)\s+([A-Za-z\u0900-\u097F][A-Za-z0-9_\u0900-\u097F]{1,40})\b")
 
 
 class ConversationEngine:
@@ -138,10 +140,78 @@ class ConversationEngine:
                 reply = "Sir, is conversation mein koi pichhla message record nahi mila."
                 provenance = "conversation_history"
 
-        # 3. Explicit memory save ("Yaad rakhna mujhe Hinglish mein jawab chahiye")
+        # 2.5 Name recall ("Maine abhi apna naam kya bataya?")
+        elif route.is_name_recall:
+            pref = self.preferences.get_preference(actor_ref=actor.actor_ref, pref_key="user_name")
+            if pref:
+                reply = format_response(
+                    f"Sir, aapne apna naam '{pref['pref_value']}' bataya tha.",
+                    single_word=route.single_word_requested,
+                )
+                data = pref
+                provenance = "memory_preference"
+            else:
+                reply = "Sir, abhi aapka naam memory mein saved nahi hai (guess nahi karunga)."
+                provenance = "memory_preference"
+
+        # 2.6 Last task honest status ("Previous task ka status kya hai?")
+        elif route.is_last_task_status:
+            recent = self.orchestrator.journal.list_tasks(actor_ref=actor.actor_ref, limit=1)
+            if recent:
+                t = recent[0]
+                reply = format_response(
+                    f"Sir, previous task {t.task_id} ({t.action}) abhi '{t.state.value}' state mein hai."
+                    + (f" Verifier: {t.evidence_summary}" if t.evidence_summary else ""),
+                    single_word=route.single_word_requested,
+                )
+                task_dict = t.to_dict()
+                provenance = "task_journal"
+            else:
+                reply = "Sir, koi previous task record nahi mila."
+                provenance = "task_journal"
+
+        # 2.7 Honest PC online/offline truth check ("PC offline hai to mujhe sach batao.")
+        elif route.is_pc_truth_check:
+            devs = self.orchestrator.devices.list_devices()
+            pc = next((d for d in devs if d.device_class == TargetDevice.PC), None)
+            if pc is None:
+                reply = "Sir, sach bataoon to RAJ PC abhi registered nahi hai (offline / unavailable)."
+            else:
+                st = pc.connection_state().value
+                reply = (
+                    f"Sir, RAJ PC ({pc.display_name}) abhi '{st}' hai."
+                    + (" Main PC commands silently Laptop par nahi chalaunga." if st != "online" else "")
+                )
+            provenance = "device_registry"
+
+        # 2.8 Shorten previous assistant message cleanly when offline
+        elif route.is_shorten_last and not (allow_cloud_chat and self.provider_registry is not None and cloud_route):
+            prior_msgs = self.conversations.get_messages(actor_ref=actor.actor_ref, conversation_id=cid, limit=6)
+            last_asst = next((m["content"] for m in reversed(prior_msgs) if m["role"] == "assistant"), "")
+            if last_asst:
+                short = last_asst.split(".")[0].strip() or last_asst[:100].strip()
+                reply = format_response(short + ".", single_word=route.single_word_requested, short_summary=True)
+                provenance = "conversation_history"
+            else:
+                reply = "Sir, shorten karne ke liye koi pichhla jawab nahi mila."
+                ok = False
+                provenance = "conversation_history"
+
+        # 3. Explicit memory save ("Yaad rakhna mujhe Hinglish mein jawab chahiye" / "Mera naam TestUser hai, yaad rakho")
         elif route.is_memory_save:
+            name_m = _NAME_SAVE_RE.search(clean_text)
             lang_m = _LANG_PREF_RE.search(clean_text)
-            if lang_m:
+            if name_m:
+                user_name = name_m.group(1).strip()
+                saved = self.preferences.set_preference(
+                    actor_ref=actor.actor_ref,
+                    pref_key="user_name",
+                    pref_value=user_name,
+                )
+                reply = f"Sir, yaad rakh liya — aapka naam '{user_name}' saved hai."
+                data = saved
+                provenance = "memory_preference"
+            elif lang_m:
                 lang_val = lang_m.group(1).capitalize()
                 saved = self.preferences.set_preference(
                     actor_ref=actor.actor_ref,
@@ -319,3 +389,131 @@ class ConversationEngine:
             "task": task_dict,
             "data": data,
         }
+
+    async def stream_message(
+        self,
+        *,
+        actor: UserIdentity,
+        text: str,
+        conversation_id: Optional[str] = None,
+        target: TargetDevice = TargetDevice.AUTO,
+        request_id: str,
+        allow_cloud_chat: bool = False,
+        cloud_route: Optional[list[str]] = None,
+        cancel_event: Optional[asyncio.Event] = None,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """Genuine progressive streaming pipeline: provider deltas flow immediately without buffering."""
+        clean_text = (text or "").strip()
+        if not clean_text:
+            yield ("error", {"code": "EMPTY_MESSAGE", "message": "Message text cannot be empty."})
+            return
+
+        route = route_user_message(clean_text)
+        can_stream_cloud = (
+            allow_cloud_chat
+            and self.provider_registry is not None
+            and bool(cloud_route)
+            and route.category in {RouteCategory.CHAT, RouteCategory.UNKNOWN, RouteCategory.CLARIFICATION, RouteCategory.RESEARCH, RouteCategory.CODING}
+            and not route.is_previous_utterance
+            and not route.is_name_recall
+            and not route.is_memory_save
+            and not route.is_memory_recall
+            and route.reason != "capabilities_chat"
+        )
+
+        if not can_stream_cloud:
+            res = await self.process_message(
+                actor=actor,
+                text=clean_text,
+                conversation_id=conversation_id,
+                target=target,
+                request_id=request_id,
+                allow_cloud_chat=allow_cloud_chat,
+                cloud_route=cloud_route,
+            )
+            yield (
+                "meta",
+                {
+                    "conversation_id": res["conversation_id"],
+                    "route": res["route"],
+                    "provenance": res["provenance"],
+                    "streaming": False,
+                    "buffered": True,
+                    "task": res.get("task"),
+                },
+            )
+            yield ("delta", {"text": res["reply"], "buffered": True})
+            yield ("done", {"ok": res["ok"], "conversation_id": res["conversation_id"], "provenance": res["provenance"]})
+            return
+
+        cid = self.conversations.ensure_conversation(actor_ref=actor.actor_ref, conversation_id=conversation_id)
+        self.conversations.append_message(
+            actor_ref=actor.actor_ref,
+            conversation_id=cid,
+            role="user",
+            content=clean_text,
+            provenance="current_request",
+        )
+        prior = self.conversations.get_messages(actor_ref=actor.actor_ref, conversation_id=cid, limit=8)
+        history_msgs = [
+            {"role": ("assistant" if m["role"] == "assistant" else "user"), "content": m["content"]}
+            for m in prior
+            if m.get("content")
+        ]
+        if not history_msgs or history_msgs[-1]["content"] != clean_text:
+            history_msgs.append({"role": "user", "content": clean_text})
+
+        ev_cancel = cancel_event or asyncio.Event()
+        req = ProviderRequest(
+            messages=history_msgs[-8:],
+            system_prompt=self.soul_prompt,
+            contains_private_context=False,
+            cancel_event=ev_cancel,
+        )
+
+        parts: list[str] = []
+        persisted = False
+
+        try:
+            async for ev_type, payload in self.provider_registry.stream_with_route(list(cloud_route or []), req):
+                if ev_type == "meta":
+                    yield ("meta", {"conversation_id": cid, "route": route.category.value, "provenance": "model_generated", **payload})
+                elif ev_type == "delta":
+                    chunk_txt = str(payload.get("text", ""))
+                    if chunk_txt:
+                        parts.append(chunk_txt)
+                    yield ("delta", payload)
+                elif ev_type == "cancelled":
+                    partial = "".join(parts)
+                    if partial:
+                        self.conversations.append_message(actor_ref=actor.actor_ref, conversation_id=cid, role="assistant", content=partial, provenance="model_partial_cancelled")
+                        persisted = True
+                    yield ("cancelled", {"conversation_id": cid, **payload})
+                    return
+                elif ev_type == "error":
+                    partial = "".join(parts)
+                    if partial:
+                        self.conversations.append_message(actor_ref=actor.actor_ref, conversation_id=cid, role="assistant", content=partial, provenance="model_partial_error")
+                    else:
+                        msg = f"Sir, cloud provider available nahi hai ({payload.get('code', 'ERROR')}). {payload.get('message', '')}".strip()
+                        self.conversations.append_message(actor_ref=actor.actor_ref, conversation_id=cid, role="assistant", content=msg, provenance="provider_error")
+                    persisted = True
+                    yield ("error", {"conversation_id": cid, **payload})
+                    return
+                elif ev_type == "done":
+                    full_text = "".join(parts)
+                    if route.single_word_requested and full_text:
+                        full_text = full_text.strip().split()[0]
+                    self.conversations.append_message(actor_ref=actor.actor_ref, conversation_id=cid, role="assistant", content=full_text, provenance="model_generated")
+                    persisted = True
+                    yield ("done", {"conversation_id": cid, "provenance": "model_generated", **payload})
+                    return
+        finally:
+            if not persisted and parts:
+                self.conversations.append_message(
+                    actor_ref=actor.actor_ref,
+                    conversation_id=cid,
+                    role="assistant",
+                    content="".join(parts),
+                    provenance="model_partial_disconnected",
+                )
