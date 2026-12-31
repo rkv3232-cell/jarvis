@@ -285,17 +285,19 @@ def create_app(
                 )
             )
             _app.state.local_session_id = sess_id
-        yield
-        main_loop_ref["loop"] = None
-        if enable_scheduler_worker:
-            await scheduler_worker.stop()
-        await providers.aclose()
-        journal.close()
-        devices.close()
-        conversations.close()
-        sessions.close()
-        scheduler.close()
-        tg_status.close()
+        try:
+            yield
+        finally:
+            main_loop_ref["loop"] = None
+            if enable_scheduler_worker:
+                await scheduler_worker.stop()
+            await providers.aclose()
+            journal.close()
+            devices.close()
+            conversations.close()
+            sessions.close()
+            scheduler.close()
+            tg_status.close()
 
     app = FastAPI(title="JARVIS Core API", version=CORE_VERSION, lifespan=lifespan)
     app.state.journal = journal

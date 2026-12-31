@@ -252,9 +252,9 @@ class SkillRegistry:
         payload = {
             "ok": True,
             "generated_at": ts,
-            "telemetry": {"cpu_percent": cpu["cpu_percent"], "ram_percent": ram["ram_percent"]},
+            "telemetry": {"cpu_percent": cpu.get("cpu_percent", 0.0), "ram_percent": ram.get("ram_percent", 0.0)},
             "reminders_count": len(reminders),
-            "reminders": reminders[:5],
+            "reminders": list(reminders)[:5],
             "note": "Real verified local state only — zero fabricated news/weather.",
         }
         ev = VerificationEvidence(evidence_type="briefing_readback", verified_by="daily_briefing_handler", passed=True, summary=f"Briefing compiled at {ts} ({len(reminders)} reminder(s)).")

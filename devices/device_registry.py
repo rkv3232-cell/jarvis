@@ -102,18 +102,19 @@ class DeviceRegistry:
         )
 
     def _row_to_record(self, row: sqlite3.Row) -> DeviceRecord:
+        data = dict(row)
         return DeviceRecord(
-            device_id=row["device_id"],
-            device_class=TargetDevice(row["device_class"]),
-            display_name=row["display_name"],
-            session_id=row["session_id"],
-            capabilities=json.loads(row["capabilities_json"]),
-            supported_actions=json.loads(row["supported_actions_json"]),
-            interactive_desktop=bool(row["interactive_desktop"]),
-            node_version=row["node_version"],
-            last_heartbeat=_parse_iso(row["last_heartbeat"]),
-            disconnected=bool(row["disconnected"]),
-            telemetry=json.loads(row["telemetry_json"]),
+            device_id=data["device_id"],
+            device_class=TargetDevice(data["device_class"]),
+            display_name=data["display_name"],
+            session_id=data["session_id"],
+            capabilities=json.loads(data["capabilities_json"]),
+            supported_actions=json.loads(data["supported_actions_json"]),
+            interactive_desktop=bool(data["interactive_desktop"]),
+            node_version=data["node_version"],
+            last_heartbeat=_parse_iso(data["last_heartbeat"]),
+            disconnected=bool(data["disconnected"]),
+            telemetry=json.loads(data["telemetry_json"]),
             stale_after_sec=self.stale_after_sec,
         )
 

@@ -70,7 +70,14 @@ def register_and_heartbeat_once(
         telemetry=telemetry,
     )
 
-    with httpx.Client(base_url=base_url.rstrip("/"), timeout=10.0) as client:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(base_url.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Invalid JARVIS Core base_url (only clean http/https URLs allowed).")
+    safe_base_url = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+
+    with httpx.Client(base_url=safe_base_url, timeout=10.0) as client:
         r1 = client.post("/api/devices/register", json=reg.model_dump(mode="json"), headers=headers)
         r1.raise_for_status()
         r2 = client.post("/api/devices/heartbeat", json=hb.model_dump(mode="json"), headers=headers)
