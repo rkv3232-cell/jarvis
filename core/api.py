@@ -1,19 +1,23 @@
-"""Executable FastAPI JARVIS Core (Prompt 02 Part 4).
+"""Executable FastAPI JARVIS Core (v0.3.0).
 
-Safety & architecture rules:
-- Binds to localhost by default (enforced by launcher scripts/start_brain.ps1).
-- Fail-closed Bearer authentication on protected routes (missing server token -> 503).
-- Authentication runs via FastAPI dependency BEFORE body validation (401 before 422).
-- Separate liveness (/health) from readiness (/ready).
-- Zero automatic cloud provider calls during startup.
-- Scoped per-client WebSocket task progress (no unrelated broadcasts).
-- Runs blocking SQLite/native operations off the event loop via asyncio.to_thread.
+Adds v0.3.0 endpoints while preserving every v0.2.0 endpoint and safety guarantee:
+- POST /api/chat
+- POST /api/chat/stream (SSE)
+- GET  /api/conversations
+- GET  /api/conversations/{conversation_id}
+- GET  /api/memory/search
+- POST /api/memory
+- POST /api/documents/analyze
+- GET  /api/channels/status
+- GET  /api/providers/capabilities
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
+import json
 import os
 import time
 import uuid
@@ -23,22 +27,35 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from adapters.base import get_planned_adapter_registry
 from adapters.native_windows import NativeWindowsAdapter
+from channels.telegram.adapter import TelegramChannelAdapter
+from channels.telegram.authorization import TelegramAuthConfig
+from channels.telegram.receiver import TelegramOffsetStore
 from core.contracts import ChannelType, IncomingCommand, TargetDevice, UserIdentity
+from core.conversation_engine import ConversationEngine
 from core.model_router import ModelRouter, load_routing_config
-from core.orchestrator import CommandOrchestrator
+from core.orchestrator import CommandOrchestrator, RemoteTransport
 from core.policy_engine import PolicyEngine, redact_secrets
 from core.skill_registry import SkillRegistry
 from core.task_journal import JournalTask, TaskJournal, resolve_default_data_dir
 from core.task_recovery import recover_after_restart
 from devices.device_registry import DeviceRegistry
 from devices.node_protocol import DeviceRegisterRequest, HeartbeatRequest
+from documents.document_qa import answer_document_question
+from documents.extractor import extract_document
+from documents.validator import DocumentValidationError
+from memory.app_memory import AppMemoryStore
+from memory.conversation_store import ConversationStore
+from memory.preference_store import PreferenceStore
+from memory.project_memory import ProjectMemoryStore
+from memory.session_store import SessionStore
+from providers.provider_registry import ProviderRegistry
 
-CORE_VERSION = "0.2.0"
+CORE_VERSION = "0.3.0"
 
 
 class CommandRequestBody(BaseModel):
@@ -57,6 +74,41 @@ class CommandRequestBody(BaseModel):
         if not stripped:
             raise ValueError("Command text cannot be empty or whitespace-only.")
         return stripped
+
+
+class ChatRequestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(..., min_length=1, max_length=2000)
+    conversation_id: Optional[str] = Field(default=None, max_length=128)
+    target: TargetDevice = TargetDevice.AUTO
+    request_id: Optional[str] = Field(default=None, max_length=128)
+    allow_cloud_chat: bool = False
+
+    @field_validator("text")
+    @classmethod
+    def reject_ws(cls, value: str) -> str:
+        s = value.strip()
+        if not s:
+            raise ValueError("Chat text cannot be empty or whitespace-only.")
+        return s
+
+
+class MemoryWriteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: str = Field(default="fact", pattern="^(fact|preference|project)$")
+    key: str = Field(..., min_length=1, max_length=128)
+    content: str = Field(..., min_length=1, max_length=1500)
+    project_id: Optional[str] = Field(default=None, max_length=128)
+
+
+class DocumentAnalyzeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_base64: str = Field(..., min_length=1, max_length=7_500_000)
+    question: str = Field(default="Give a short summary.", min_length=1, max_length=500)
 
 
 class _ScopedWebSocketHub:
@@ -93,8 +145,10 @@ def create_app(
     local_device_id: str = "raj-laptop-node",
     local_device_role: TargetDevice = TargetDevice.LAPTOP,
     register_local_device: bool = False,
+    remote_transport: Optional[RemoteTransport] = None,
+    provider_registry: Optional[ProviderRegistry] = None,
 ) -> FastAPI:
-    """Create a fully wired, isolated-friendly FastAPI JARVIS Core instance."""
+    """Create a fully wired, isolated-friendly FastAPI JARVIS Core v0.3.0 instance."""
     root = Path(repo_root) if repo_root else Path(__file__).resolve().parent.parent
     runtime_dir = Path(data_dir) if data_dir else resolve_default_data_dir(root)
     runtime_dir.mkdir(parents=True, exist_ok=True)
@@ -103,12 +157,20 @@ def create_app(
 
     journal = TaskJournal(runtime_dir / "task_journal.db")
     devices = DeviceRegistry(runtime_dir / "device_registry.db")
+    app_memory = AppMemoryStore(runtime_dir / "app_memory.db")
+    conversations = ConversationStore(runtime_dir / "conversations.db")
+    sessions = SessionStore(runtime_dir / "sessions.db")
+    preferences = PreferenceStore(runtime_dir / "preferences.db")
+    projects = ProjectMemoryStore(runtime_dir / "project_memory.db")
+    tg_offsets = TelegramOffsetStore(runtime_dir / "telegram_offsets.db")
+    providers = provider_registry or ProviderRegistry()
+
     policy = PolicyEngine()
     windows_adapter = NativeWindowsAdapter(
         device_id=local_device_id,
         qa_dir=runtime_dir / "qa_sandbox",
     )
-    skills = SkillRegistry(root, windows_adapter)
+    skills = SkillRegistry(root, windows_adapter, app_memory=app_memory)
     ws_hub = _ScopedWebSocketHub()
     main_loop_ref: dict[str, Optional[asyncio.AbstractEventLoop]] = {"loop": None}
 
@@ -134,14 +196,30 @@ def create_app(
         devices=devices,
         windows_adapter=windows_adapter,
         skills=skills,
+        local_device_id=local_device_id,
         local_device_role=local_device_role,
+        remote_transport=remote_transport,
         event_hook=_on_task_event,
+    )
+    engine = ConversationEngine(
+        repo_root=root,
+        orchestrator=orchestrator,
+        conversations=conversations,
+        sessions=sessions,
+        preferences=preferences,
+        projects=projects,
+        app_memory=app_memory,
+        provider_registry=providers,
+    )
+    telegram = TelegramChannelAdapter(
+        engine=engine,
+        auth=TelegramAuthConfig.from_env(),
+        offset_store=tg_offsets,
     )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         main_loop_ref["loop"] = asyncio.get_running_loop()
-        # Recover interrupted tasks safely on startup (no provider calls!)
         _app.state.last_recovery = await asyncio.to_thread(recover_after_restart, journal)
         if register_local_device:
             sess_id = f"sess-{uuid.uuid4().hex[:10]}"
@@ -160,16 +238,23 @@ def create_app(
             _app.state.local_session_id = sess_id
         yield
         main_loop_ref["loop"] = None
+        await providers.aclose()
 
     app = FastAPI(title="JARVIS Core API", version=CORE_VERSION, lifespan=lifespan)
     app.state.journal = journal
     app.state.devices = devices
+    app.state.app_memory = app_memory
+    app.state.conversations = conversations
+    app.state.preferences = preferences
+    app.state.projects = projects
     app.state.windows_adapter = windows_adapter
     app.state.skills = skills
     app.state.orchestrator = orchestrator
+    app.state.engine = engine
+    app.state.telegram = telegram
+    app.state.providers = providers
     app.state.repo_root = root
     app.state.data_dir = runtime_dir
-    app.state.last_recovery = None
 
     def _verify_token_raw(token: Optional[str]) -> UserIdentity:
         expected = (configured_token or "").strip()
@@ -214,11 +299,10 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
-    # --- Unauthenticated Liveness / Readiness / Version ---
+    # --- Public Liveness / Readiness / Version ---
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        """Pure liveness check — zero DB scans, zero network/provider calls."""
         return {
             "ok": True,
             "service": "jarvis-core",
@@ -228,7 +312,6 @@ def create_app(
 
     @app.get("/ready")
     async def ready() -> JSONResponse:
-        """Readiness check verifying local journal, registry, and routing config."""
         checks: dict[str, bool] = {}
         try:
             checks["task_journal"] = await asyncio.to_thread(lambda: journal.schema_version() >= 1)
@@ -264,7 +347,7 @@ def create_app(
             "no_local_models": True,
         }
 
-    # --- Authenticated Core Endpoints ---
+    # --- Core v0.2.0 Authenticated Endpoints ---
 
     @app.get("/api/capabilities", dependencies=[Depends(require_auth)])
     async def capabilities() -> dict[str, Any]:
@@ -279,7 +362,7 @@ def create_app(
     async def submit_command(
         request: Request,
         actor: UserIdentity = Depends(require_auth),
-        body: CommandRequestBody = ...,  # Dependency runs before body validation -> 401 before 422!
+        body: CommandRequestBody = ...,
     ) -> JSONResponse:
         req_id = body.request_id or getattr(request.state, "request_id", f"req-{uuid.uuid4().hex[:10]}")
         idem_key = body.idempotency_key or req_id
@@ -373,6 +456,142 @@ def create_app(
             "evidence": ev.model_dump(mode="json") if ev else None,
             "status": data,
         }
+
+    # --- New v0.3.0 Authenticated Endpoints ---
+
+    @app.post("/api/chat")
+    async def chat_endpoint(
+        request: Request,
+        actor: UserIdentity = Depends(require_auth),
+        body: ChatRequestBody = ...,
+    ) -> dict[str, Any]:
+        req_id = body.request_id or getattr(request.state, "request_id", f"chat-{uuid.uuid4().hex[:10]}")
+        return await engine.process_message(
+            actor=actor,
+            text=body.text,
+            conversation_id=body.conversation_id,
+            target=body.target,
+            request_id=req_id,
+            allow_cloud_chat=body.allow_cloud_chat,
+        )
+
+    @app.post("/api/chat/stream")
+    async def chat_stream_endpoint(
+        request: Request,
+        actor: UserIdentity = Depends(require_auth),
+        body: ChatRequestBody = ...,
+    ) -> StreamingResponse:
+        req_id = body.request_id or getattr(request.state, "request_id", f"chat-{uuid.uuid4().hex[:10]}")
+        result = await engine.process_message(
+            actor=actor,
+            text=body.text,
+            conversation_id=body.conversation_id,
+            target=body.target,
+            request_id=req_id,
+            allow_cloud_chat=body.allow_cloud_chat,
+        )
+
+        async def _sse():
+            meta = {"conversation_id": result["conversation_id"], "route": result["route"], "provenance": result["provenance"]}
+            yield f"event: meta\ndata: {json.dumps(meta, ensure_ascii=False)}\n\n"
+            text = result["reply"]
+            for i in range(0, len(text), 48):
+                chunk = {"delta": text[i : i + 48]}
+                yield f"event: chunk\ndata: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+            yield f"event: done\ndata: {json.dumps({'ok': result['ok']}, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(_sse(), media_type="text/event-stream")
+
+    @app.get("/api/conversations")
+    async def list_conversations(
+        actor: UserIdentity = Depends(require_auth),
+        limit: int = Query(default=20, ge=1, le=50),
+    ) -> dict[str, Any]:
+        convs = await asyncio.to_thread(conversations.list_conversations, actor_ref=actor.actor_ref, limit=limit)
+        return {"count": len(convs), "conversations": convs}
+
+    @app.get("/api/conversations/{conversation_id}")
+    async def get_conversation(
+        conversation_id: str,
+        actor: UserIdentity = Depends(require_auth),
+        limit: int = Query(default=20, ge=1, le=100),
+    ) -> dict[str, Any]:
+        msgs = await asyncio.to_thread(conversations.get_messages, actor_ref=actor.actor_ref, conversation_id=conversation_id, limit=limit)
+        if not msgs:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        return {"conversation_id": conversation_id, "count": len(msgs), "messages": msgs}
+
+    @app.get("/api/memory/search")
+    async def memory_search_endpoint(
+        actor: UserIdentity = Depends(require_auth),
+        q: str = Query(..., min_length=1, max_length=200),
+        project_id: Optional[str] = Query(default=None, max_length=128),
+        limit: int = Query(default=5, ge=1, le=20),
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            engine.retriever.retrieve,
+            actor_ref=actor.actor_ref,
+            query=q,
+            project_id=project_id,
+            limit=limit,
+            include_historical=False,
+        )
+
+    @app.post("/api/memory")
+    async def memory_write_endpoint(
+        actor: UserIdentity = Depends(require_auth),
+        body: MemoryWriteBody = ...,
+    ) -> dict[str, Any]:
+        if body.category == "preference":
+            saved = await asyncio.to_thread(
+                preferences.set_preference,
+                actor_ref=actor.actor_ref,
+                pref_key=body.key,
+                pref_value=body.content,
+            )
+        elif body.category == "project":
+            saved = await asyncio.to_thread(
+                projects.upsert,
+                actor_ref=actor.actor_ref,
+                project_id=(body.project_id or "jarvis"),
+                fact_key=body.key,
+                fact_value=body.content,
+            )
+        else:
+            saved = await asyncio.to_thread(
+                app_memory.write,
+                scope=actor.actor_ref,
+                key=body.key,
+                content=body.content,
+            )
+        return {"ok": True, "memory": saved}
+
+    @app.post("/api/documents/analyze", dependencies=[Depends(require_auth)])
+    async def documents_analyze_endpoint(body: DocumentAnalyzeBody) -> JSONResponse:
+        try:
+            raw_bytes = base64.b64decode(body.content_base64, validate=True)
+        except Exception:
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": "INVALID_BASE64"})
+        try:
+            doc = await asyncio.to_thread(extract_document, body.filename, raw_bytes)
+            qa = await asyncio.to_thread(answer_document_question, doc, body.question)
+            return JSONResponse(status_code=200, content=qa)
+        except DocumentValidationError as exc:
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": exc.code, "message": exc.message})
+
+    @app.get("/api/channels/status", dependencies=[Depends(require_auth)])
+    async def channels_status() -> dict[str, Any]:
+        return {"channels": [telegram.status()]}
+
+    @app.get("/api/providers/capabilities", dependencies=[Depends(require_auth)])
+    async def providers_capabilities() -> dict[str, Any]:
+        return {
+            "paid_usage_enabled": providers.paid_usage_enabled,
+            "usage": providers.usage.snapshot(),
+            "providers": providers.list_capabilities(),
+        }
+
+    # --- Authenticated Scoped WebSocket ---
 
     @app.websocket("/ws/tasks")
     async def ws_tasks(ws: WebSocket) -> None:

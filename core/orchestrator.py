@@ -1,18 +1,11 @@
-"""Unified Command Orchestrator for JARVIS Core (Prompt 02 Part 7).
+"""Unified Command Orchestrator for JARVIS Core (v0.3.0).
 
-Flow:
-  Incoming Command
-  -> Auth check
-  -> Input validation
-  -> Persistent Idempotency (TaskJournal)
-  -> Device Resolution (no silent cross-device fallback)
-  -> Deterministic Intent Classification (no paid AI calls)
-  -> Policy Check (L1-L4)
-  -> Execution Plan
-  -> Registered Adapter / Bound Skill
-  -> Independent Verification
-  -> Task Journal Update
-  -> Honest Response
+Includes strict local-vs-remote identity binding (Prompt 03 Part 1):
+- An ONLINE remote target (e.g., RAJ PC) can NEVER accidentally execute locally on Laptop.
+- Explicit target conflicts (e.g., header target=LAPTOP while text says 'PC par karo, laptop par nahi')
+  stop safely with TARGET_CONFLICT instead of guessing.
+- Remote execution requires a verified remote transport AND matching TaskResponseEnvelope
+  (task_id, device_id, session_id, freshness, and evidence device_id).
 """
 
 from __future__ import annotations
@@ -20,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Protocol
 
 from adapters.native_windows import NativeWindowsAdapter
 from core.contracts import (
@@ -36,10 +29,27 @@ from core.idempotency import IdempotencyConflictError
 from core.policy_engine import PolicyEngine
 from core.skill_registry import SkillRegistry
 from core.task_journal import DurableTaskState, JournalTask, TaskJournal
-from devices.device_registry import DeviceRegistry
+from devices.device_registry import DeviceRecord, DeviceRegistry
+from devices.node_protocol import TaskResponseEnvelope, validate_task_response
 from devices.target_resolver import resolve_device_target
 
-_CANCEL_RE = re.compile(r"(?i)(?:cancel|rok|roko|band\s+karo)\s+(task-[a-f0-9]{6,16})|(task-[a-f0-9]{6,16}).*(?:cancel|rok|roko)")
+_CANCEL_RE = re.compile(
+    r"(?i)(?:cancel|rok|roko|band\s+karo)\s+(task-[a-f0-9]{6,16})|(task-[a-f0-9]{6,16}).*(?:cancel|rok|roko)"
+)
+
+
+class RemoteTransport(Protocol):
+    """Contract for authenticated remote device dispatch (Phase 4+ Tailscale/WS mesh)."""
+
+    def dispatch(
+        self,
+        *,
+        task_id: str,
+        device: DeviceRecord,
+        action: str,
+        params: dict[str, Any],
+    ) -> tuple[TaskResponseEnvelope, Optional[VerificationEvidence], str]:
+        ...
 
 
 @dataclass(frozen=True)
@@ -76,9 +86,30 @@ def classify_deterministic_intent(text: str) -> Optional[DeterministicIntent]:
                 params={"task_id": tid},
             )
 
-    # Calculator (English, Hinglish, Devanagari Hindi)
-    if any(p in low for p in ("calculator", "calc ", "calc kholo", "कैलकुलेटर")) or low == "calc":
-        if any(v in low for v in ("kholo", "open", "chalao", "start", "launch", "खोलो", "चलाओ")) or low in {"calculator", "calc", "कैलकुलेटर"}:
+    # Handle explicit negation correction like "Nahi, Calculator nahi, Notepad kholo"
+    if "notepad" in low and any(v in low for v in ("kholo", "open", "chalao", "launch", "खोलो")):
+        return DeterministicIntent(
+            intent="app.launch_notepad",
+            action="app.launch",
+            route="native_windows",
+            is_read_only=False,
+            has_side_effect=True,
+            requires_device=True,
+            requires_interactive_desktop=True,
+            target_resource="notepad",
+            params={"operation": "launch_qa_notepad"},
+        )
+
+    # Calculator (English, Hinglish, Devanagari Hindi — skip negated "calculator nahi")
+    calc_negated = bool(re.search(r"(?i)calculator\s+nahi|calc\s+nahi|कैलकुलेटर\s+नहीं", raw))
+    if not calc_negated and (
+        any(p in low for p in ("calculator", "calc ", "calc kholo", "कैलकुलेटर")) or low == "calc"
+    ):
+        if any(v in low for v in ("kholo", "open", "chalao", "start", "launch", "खोलो", "चलाओ")) or low in {
+            "calculator",
+            "calc",
+            "कैलकुलेटर",
+        }:
             return DeterministicIntent(
                 intent="app.launch_calculator",
                 action="app.launch",
@@ -182,21 +213,31 @@ def classify_deterministic_intent(text: str) -> Optional[DeterministicIntent]:
     return None
 
 
-def _detect_explicit_target_in_text(text: str, fallback: TargetDevice) -> TargetDevice:
-    if fallback != TargetDevice.AUTO:
-        return fallback
+def detect_text_target_hint(text: str) -> Optional[TargetDevice]:
+    """Extract an explicit positive target hint from text, respecting negations like 'laptop par nahi'."""
     low = (text or "").casefold()
-    if "raj pc" in low or re.search(r"\bpc\s+par\b", low):
-        return TargetDevice.PC
-    if "laptop par" in low or "laptop mein" in low:
-        return TargetDevice.LAPTOP
-    if "mobile par" in low or "phone par" in low:
-        return TargetDevice.MOBILE
-    return TargetDevice.AUTO
+    mentions_pc = ("raj pc" in low) or bool(re.search(r"\bpc\s+par\b", low))
+    neg_pc = bool(re.search(r"\bpc\s+par\s+nahi\b", low))
+    mentions_laptop = bool(re.search(r"\blaptop\s+(?:par|mein)\b", low))
+    neg_laptop = bool(re.search(r"\blaptop\s+(?:par|mein)\s+nahi\b", low))
+    mentions_mobile = bool(re.search(r"\b(?:mobile|phone)\s+par\b", low))
+    neg_mobile = bool(re.search(r"\b(?:mobile|phone)\s+par\s+nahi\b", low))
+
+    positive: list[TargetDevice] = []
+    if mentions_pc and not neg_pc:
+        positive.append(TargetDevice.PC)
+    if mentions_laptop and not neg_laptop:
+        positive.append(TargetDevice.LAPTOP)
+    if mentions_mobile and not neg_mobile:
+        positive.append(TargetDevice.MOBILE)
+
+    if len(positive) == 1:
+        return positive[0]
+    return None
 
 
 class CommandOrchestrator:
-    """Authoritative orchestrator connecting journal, policy, devices, skills, and native adapter."""
+    """Authoritative orchestrator with strict local-vs-remote device execution binding."""
 
     def __init__(
         self,
@@ -206,7 +247,9 @@ class CommandOrchestrator:
         devices: DeviceRegistry,
         windows_adapter: NativeWindowsAdapter,
         skills: SkillRegistry,
+        local_device_id: Optional[str] = None,
         local_device_role: TargetDevice = TargetDevice.LAPTOP,
+        remote_transport: Optional[RemoteTransport] = None,
         event_hook: Optional[Callable[[JournalTask, str], None]] = None,
     ) -> None:
         self.journal = journal
@@ -214,7 +257,9 @@ class CommandOrchestrator:
         self.devices = devices
         self.windows_adapter = windows_adapter
         self.skills = skills
+        self.local_device_id = local_device_id or windows_adapter.device_id
         self.local_device_role = local_device_role
+        self.remote_transport = remote_transport
         self._event_hook = event_hook
 
     def _emit(self, task: JournalTask, reply: str) -> None:
@@ -238,9 +283,15 @@ class CommandOrchestrator:
         if not cmd.text or not cmd.text.strip():
             raise ValueError("Command text cannot be empty or whitespace-only.")
 
-        # 2. Classify deterministically BEFORE registering so journal knows side-effect flag
+        # 2. Deterministic intent & target hint / conflict detection
         det = classify_deterministic_intent(cmd.text)
-        requested_target = _detect_explicit_target_in_text(cmd.text, cmd.requested_target)
+        text_target = detect_text_target_hint(cmd.text)
+        explicit_conflict = (
+            cmd.requested_target != TargetDevice.AUTO
+            and text_target is not None
+            and text_target != cmd.requested_target
+        )
+        effective_target = text_target if (cmd.requested_target == TargetDevice.AUTO and text_target) else cmd.requested_target
         effective_action = det.action if det else cmd.action
         effective_resource = (det.target_resource if det else (cmd.target_resource or "")).strip()
 
@@ -248,7 +299,7 @@ class CommandOrchestrator:
             update={
                 "action": effective_action,
                 "target_resource": effective_resource or None,
-                "requested_target": requested_target,
+                "requested_target": effective_target,
             }
         )
 
@@ -300,20 +351,40 @@ class CommandOrchestrator:
             now=current,
         )
 
-        # 5. Unknown intent -> honest clarification (zero fake action / zero paid LLM call)
+        # 4b. Explicit target conflict guard
+        if explicit_conflict:
+            task = self.journal.transition(
+                task.task_id,
+                DurableTaskState.NEEDS_USER_INPUT,
+                reason_code="TARGET_CONFLICT",
+                error_code="TARGET_CONFLICT",
+                message=(
+                    f"Target conflict: selector='{cmd.requested_target.value}' "
+                    f"lekin command text='{text_target.value if text_target else 'none'}' keh raha hai."
+                ),
+                now=current,
+            )
+            reply = (
+                f"Sir, target conflict hai: selected target {cmd.requested_target.value} hai "
+                f"par command {text_target.value if text_target else 'alag'} ke baare mein bol rahi hai. "
+                "Kripya exact target confirm kijiye."
+            )
+            self._emit(task, reply)
+            return {"ok": False, "duplicate": False, "reply": reply, "task": task.to_dict(), "data": None}
+
+        # 5. Unknown intent -> honest clarification
         if det is None:
             task = self.journal.transition(
                 task.task_id,
                 DurableTaskState.NEEDS_USER_INPUT,
                 reason_code="UNSUPPORTED_OR_AMBIGUOUS",
                 error_code="UNSUPPORTED_INTENT",
-                message="Deterministic command match nahi hua; cloud LLM fallback disabled/unconfigured.",
+                message="Deterministic command match nahi hua.",
                 now=current,
             )
             reply = (
-                "Sir, yeh command abhi supported deterministic list mein nahi hai "
-                "(aur cloud AI routing is phase mein disabled hai). "
-                "Try: Calculator kholo, RAM/CPU/Battery/Disk status, online devices, pending tasks, ya system status."
+                "Sir, yeh command abhi supported deterministic list mein nahi hai. "
+                "Try: Calculator kholo, Notepad kholo, RAM/CPU/Battery/Disk status, online devices, pending tasks, ya system status."
             )
             self._emit(task, reply)
             return {"ok": False, "duplicate": False, "reply": reply, "task": task.to_dict(), "data": None}
@@ -345,11 +416,10 @@ class CommandOrchestrator:
             return {"ok": False, "duplicate": False, "reply": decision.message, "task": task.to_dict(), "data": None}
 
         # 7. Device resolution (strictly no silent cross-device fallback)
-        resolved_device_id: Optional[str] = None
-        resolved_session_id: Optional[str] = None
+        resolved_device: Optional[DeviceRecord] = None
         if det.requires_device:
             resolution = resolve_device_target(
-                requested_target,
+                effective_target,
                 self.devices.list_devices(),
                 required_action=effective_action,
                 requires_interactive_desktop=det.requires_interactive_desktop,
@@ -380,27 +450,54 @@ class CommandOrchestrator:
                     "task": task.to_dict(),
                     "data": None,
                 }
-            resolved_device_id = resolution.device.device_id
-            resolved_session_id = resolution.device.session_id
+            resolved_device = resolution.device
+
+        # 7b. STRICT LOCAL IDENTITY BINDING (Prompt 03 Part 1 fix!)
+        # If target device != executing local device, NEVER run locally!
+        is_remote_target = resolved_device is not None and resolved_device.device_id != self.local_device_id
+        if is_remote_target and self.remote_transport is None:
+            msg = (
+                f"Target '{resolved_device.display_name}' ({resolved_device.device_id}) online hai, "
+                f"lekin remote transport abhi available nahi hai. Local device ('{self.local_device_id}') "
+                "par action run nahi kiya gaya."
+            )
+            task = self.journal.transition(
+                task.task_id,
+                DurableTaskState.BLOCKED,
+                reason_code="REMOTE_TRANSPORT_UNAVAILABLE",
+                error_code="REMOTE_TRANSPORT_UNAVAILABLE",
+                message=msg,
+                resolved_device_id=resolved_device.device_id,
+                resolved_session_id=resolved_device.session_id,
+                now=current,
+            )
+            self._emit(task, f"Sir, {msg}")
+            return {
+                "ok": False,
+                "duplicate": False,
+                "reply": f"Sir, {msg}",
+                "task": task.to_dict(),
+                "data": None,
+            }
 
         # 8. Build execution plan metadata
         intent_model = IntentClassification(
             intent=det.intent,
-            route=det.route,
+            route=("remote_transport" if is_remote_target else det.route),
             confidence=1.0,
             requires_device=det.requires_device,
-            target_hint=requested_target,
+            target_hint=effective_target,
         )
         _plan = ExecutionPlan(
             plan_id=f"plan-{task.task_id}",
             intent=intent_model,
-            resolved_device_id=resolved_device_id,
+            resolved_device_id=resolved_device.device_id if resolved_device else None,
             steps=[
                 PlanStep(
                     step_id="step-1",
                     action=det.action,
                     target_resource=effective_resource or None,
-                    description=f"Execute {det.intent} via {det.route}",
+                    description=f"Execute {det.intent} via {intent_model.route}",
                     reversible=not det.has_side_effect,
                     requires_evidence=True,
                 )
@@ -411,9 +508,9 @@ class CommandOrchestrator:
             task.task_id,
             DurableTaskState.READY,
             reason_code="PLAN_READY",
-            message=f"Plan ready via {_plan.steps[0].action} ({det.route}).",
-            resolved_device_id=resolved_device_id,
-            resolved_session_id=resolved_session_id,
+            message=f"Plan ready via {_plan.steps[0].action} ({intent_model.route}).",
+            resolved_device_id=resolved_device.device_id if resolved_device else None,
+            resolved_session_id=resolved_device.session_id if resolved_device else None,
             now=current,
         )
         task = self.journal.transition(
@@ -424,9 +521,12 @@ class CommandOrchestrator:
             now=current,
         )
 
-        # 9. Dispatch to registered local/native handler
+        # 9. Dispatch strictly to remote transport OR local handler
         try:
-            data, evidence, reply = self._execute_intent(det, normalized_cmd, current)
+            if is_remote_target and resolved_device is not None and self.remote_transport is not None:
+                data, evidence, reply = self._execute_remote(task.task_id, resolved_device, det, current)
+            else:
+                data, evidence, reply = self._execute_intent(det, normalized_cmd, current)
         except Exception as exc:
             task = self.journal.transition(
                 task.task_id,
@@ -459,11 +559,12 @@ class CommandOrchestrator:
             )
             ok = True
         else:
+            err_code = "REMOTE_EVIDENCE_MISMATCH" if (evidence and evidence.details.get("mismatch")) else "UNVERIFIED_OUTCOME"
             task = self.journal.transition(
                 task.task_id,
                 DurableTaskState.UNVERIFIED,
-                reason_code="VERIFICATION_FAILED",
-                error_code="UNVERIFIED_OUTCOME",
+                reason_code=err_code,
+                error_code=err_code,
                 message=evidence.summary if evidence else "Independent evidence missing.",
                 evidence=evidence,
                 now=current,
@@ -478,6 +579,60 @@ class CommandOrchestrator:
             "task": task.to_dict(),
             "data": data,
         }
+
+    def _execute_remote(
+        self,
+        task_id: str,
+        device: DeviceRecord,
+        det: DeterministicIntent,
+        now: datetime,
+    ) -> tuple[dict[str, Any], VerificationEvidence, str]:
+        assert self.remote_transport is not None
+        envelope, evidence, reply = self.remote_transport.dispatch(
+            task_id=task_id,
+            device=device,
+            action=det.action,
+            params=det.params or {},
+        )
+        valid, code = validate_task_response(
+            envelope,
+            expected_task_id=task_id,
+            expected_device_id=device.device_id,
+            expected_session_id=device.session_id,
+            now=now,
+        )
+        if not valid:
+            bad_ev = VerificationEvidence(
+                evidence_type="remote_envelope",
+                verified_by="remote_response_validator",
+                passed=False,
+                summary=f"Remote response rejected: {code}.",
+                details={"mismatch": True, "error_code": code, "device_id": envelope.device_id},
+            )
+            return envelope.result, bad_ev, f"Sir, remote response reject kiya gaya ({code})."
+
+        if not envelope.ok or evidence is None:
+            bad_ev = VerificationEvidence(
+                evidence_type="remote_envelope",
+                verified_by="remote_response_validator",
+                passed=False,
+                summary=f"Remote execution fail ya missing evidence ({envelope.error_code or 'NO_EVIDENCE'}).",
+                details={"mismatch": False, "device_id": device.device_id},
+            )
+            return envelope.result, bad_ev, reply or "Sir, remote action verify nahi hua."
+
+        ev_device = str(evidence.details.get("device_id", "")).strip()
+        if ev_device != device.device_id:
+            bad_ev = VerificationEvidence(
+                evidence_type="remote_envelope",
+                verified_by="remote_response_validator",
+                passed=False,
+                summary=f"Remote evidence device mismatch: expected '{device.device_id}', got '{ev_device or 'missing'}'.",
+                details={"mismatch": True, "expected_device_id": device.device_id, "got_device_id": ev_device},
+            )
+            return envelope.result, bad_ev, "Sir, remote evidence device mismatch mila — task unverified mark kiya gaya."
+
+        return envelope.result, evidence, reply
 
     def _execute_intent(
         self,
@@ -566,16 +721,24 @@ class CommandOrchestrator:
             )
             return data, ev, reply
 
-        # Safe PC Ops skill handles native Windows actions
         data, ev = self.skills.execute_skill("safe-pc-ops", det.params or {})
         if det.intent == "app.launch_calculator":
             if data.get("verified"):
-                if data.get("already_open"):
-                    reply = "Sir, Calculator pehle se khula hai (process aur window verified)."
-                else:
-                    reply = "Sir, Calculator khul gaya hai (process aur visible window verified)."
+                reply = (
+                    "Sir, Calculator pehle se khula hai (process aur window verified)."
+                    if data.get("already_open")
+                    else "Sir, Calculator khul gaya hai (process aur visible window verified)."
+                )
             else:
                 reply = "Sir, Calculator launch request bheji, lekin visible window verify nahi hui."
+            return data, ev, reply
+
+        if det.intent == "app.launch_notepad":
+            reply = (
+                "Sir, Notepad khul gaya hai (process aur visible window verified)."
+                if data.get("verified")
+                else "Sir, Notepad launch request bheji, lekin visible window verify nahi hui."
+            )
             return data, ev, reply
 
         if det.intent == "system.ram_usage":

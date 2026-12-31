@@ -1,0 +1,210 @@
+"""Shared async cloud provider contracts and error taxonomy.
+
+Never logs or echoes API keys or raw authorization headers.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, AsyncIterator, Optional
+
+import httpx
+
+
+class ProviderErrorCode(str, Enum):
+    INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
+    MISSING_CREDENTIALS = "MISSING_CREDENTIALS"
+    MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+    PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
+    QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED"
+    RATE_LIMITED = "RATE_LIMITED"
+    CONNECTION_TIMEOUT = "CONNECTION_TIMEOUT"
+    MALFORMED_RESPONSE = "MALFORMED_RESPONSE"
+    EMPTY_RESPONSE = "EMPTY_RESPONSE"
+    CANCELLED = "CANCELLED"
+    PAID_USAGE_DISABLED = "PAID_USAGE_DISABLED"
+    PRIVACY_REROUTE_BLOCKED = "PRIVACY_REROUTE_BLOCKED"
+
+
+class ProviderError(RuntimeError):
+    """Structured sanitized error raised by cloud provider clients."""
+
+    def __init__(
+        self,
+        code: ProviderErrorCode,
+        message: str,
+        *,
+        provider_id: str,
+        retryable: bool = False,
+        status_code: Optional[int] = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.provider_id = provider_id
+        self.retryable = retryable
+        self.status_code = status_code
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code.value,
+            "provider_id": self.provider_id,
+            "message": self.message,
+            "retryable": self.retryable,
+            "status_code": self.status_code,
+        }
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class ProviderCapabilities:
+    provider_id: str
+    streaming: bool
+    model_discovery: bool
+    vision: bool
+    free_tier_configured: bool
+    api_key_env: str
+    model_env: str
+
+
+@dataclass
+class ProviderRequest:
+    messages: list[dict[str, str]]
+    system_prompt: Optional[str] = None
+    model: Optional[str] = None
+    temperature: float = 0.2
+    max_tokens: int = 512
+    timeout_sec: float = 15.0
+    contains_private_context: bool = False
+    cancel_event: Optional[asyncio.Event] = None
+
+
+@dataclass
+class ProviderResponse:
+    provider_id: str
+    model: str
+    text: str
+    usage: TokenUsage = field(default_factory=TokenUsage)
+    finish_reason: Optional[str] = None
+    latency_ms: float = 0.0
+    provenance: str = "model_generated"
+
+
+def classify_http_status(provider_id: str, status_code: int) -> ProviderError:
+    """Map HTTP status codes cleanly without leaking raw upstream response bodies/keys."""
+    if status_code in (401, 403):
+        return ProviderError(
+            ProviderErrorCode.INVALID_CREDENTIALS,
+            f"{provider_id}: invalid or unauthorized credentials (HTTP {status_code}).",
+            provider_id=provider_id,
+            retryable=False,
+            status_code=status_code,
+        )
+    if status_code == 402:
+        return ProviderError(
+            ProviderErrorCode.QUOTA_EXHAUSTED,
+            f"{provider_id}: quota/credits exhausted (HTTP 402).",
+            provider_id=provider_id,
+            retryable=False,
+            status_code=status_code,
+        )
+    if status_code == 404:
+        return ProviderError(
+            ProviderErrorCode.MODEL_UNAVAILABLE,
+            f"{provider_id}: requested model/endpoint unavailable (HTTP 404).",
+            provider_id=provider_id,
+            retryable=False,
+            status_code=status_code,
+        )
+    if status_code == 429:
+        return ProviderError(
+            ProviderErrorCode.RATE_LIMITED,
+            f"{provider_id}: rate limited (HTTP 429).",
+            provider_id=provider_id,
+            retryable=True,
+            status_code=status_code,
+        )
+    return ProviderError(
+        ProviderErrorCode.PROVIDER_UNAVAILABLE,
+        f"{provider_id}: upstream unavailable (HTTP {status_code}).",
+        provider_id=provider_id,
+        retryable=(status_code >= 500),
+        status_code=status_code,
+    )
+
+
+class BaseCloudProvider(ABC):
+    """Base async provider client with connection pooling via reusable httpx.AsyncClient."""
+
+    provider_id: str
+    api_key_env: str
+    model_env: str
+
+    def __init__(
+        self,
+        *,
+        api_key: Optional[str] = None,
+        default_model: Optional[str] = None,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+        timeout_sec: float = 15.0,
+        max_retries: int = 1,
+        free_tier: bool = True,
+    ) -> None:
+        self._api_key = (api_key or "").strip()
+        self._default_model = (default_model or "").strip()
+        self._transport = transport
+        self.timeout_sec = timeout_sec
+        self.max_retries = max(0, min(int(max_retries), 3))
+        self.free_tier = free_tier
+        self._client: Optional[httpx.AsyncClient] = None
+
+    def is_configured(self) -> bool:
+        return bool(self._api_key)
+
+    def resolve_model(self, request_model: Optional[str] = None) -> str:
+        model = (request_model or self._default_model or "").strip()
+        if not model:
+            raise ProviderError(
+                ProviderErrorCode.MODEL_UNAVAILABLE,
+                f"{self.provider_id}: model ID configured nahi hai ({self.model_env} set karein ya discover_models() chalayein).",
+                provider_id=self.provider_id,
+            )
+        return model
+
+    def _get_client(self, timeout_sec: float) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                transport=self._transport,
+                timeout=httpx.Timeout(timeout_sec),
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+
+    @abstractmethod
+    def capabilities(self) -> ProviderCapabilities:
+        ...
+
+    @abstractmethod
+    async def discover_models(self, *, timeout_sec: float = 10.0) -> list[str]:
+        ...
+
+    @abstractmethod
+    async def generate(self, request: ProviderRequest) -> ProviderResponse:
+        ...
+
+    @abstractmethod
+    async def stream_generate(self, request: ProviderRequest) -> AsyncIterator[str]:
+        ...

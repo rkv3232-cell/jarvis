@@ -1,16 +1,13 @@
-"""Runtime Skill Registry binding real handlers to 3 initial skills.
+"""Runtime Skill Registry binding real handlers to 5 initial skills (v0.3.0).
 
-Honest capability flags per skill:
-- metadata_valid
-- handler_registered
-- dependencies_available
-- runtime_ready
-- live_verified
-- disabled
-- blocked
+Bound skills (5/10):
+1. system-doctor
+2. safe-pc-ops
+3. quality-assurance
+4. memory-recall
+5. document-reader
 
-Only `system-doctor`, `safe-pc-ops`, and `quality-assurance` receive runtime
-handlers in Prompt 02. All other 7 skills remain metadata-only (`handler_registered=False`).
+All other 5 skills remain metadata-only (`handler_registered=False`).
 """
 
 from __future__ import annotations
@@ -24,35 +21,48 @@ from adapters.native_windows import NativeWindowsAdapter
 from core.contracts import VerificationEvidence
 from core.model_router import ModelRouter, load_routing_config
 from core.skill_loader import discover_skills
+from documents.document_qa import answer_document_question
+from documents.extractor import extract_document
+from documents.validator import DocumentValidationError
+from memory.app_memory import AppMemoryStore
+from memory.historical_search import search_historical_readonly
 
 SkillHandler = Callable[[dict[str, Any]], tuple[dict[str, Any], Optional[VerificationEvidence]]]
 
-EXECUTABLE_INITIAL_SKILLS = frozenset({"system-doctor", "safe-pc-ops", "quality-assurance"})
+EXECUTABLE_INITIAL_SKILLS = frozenset(
+    {"system-doctor", "safe-pc-ops", "quality-assurance", "memory-recall", "document-reader"}
+)
 
 
 @dataclass
 class RegisteredSkillStatus:
     name: str
+    installed: bool
     metadata_valid: bool
     handler_registered: bool
     dependencies_available: bool
+    available: bool
     runtime_ready: bool
     live_verified: bool
     disabled: bool
     blocked: bool
+    last_verified_result: Optional[str] = None
     notes: str = ""
     errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
+            "installed": self.installed,
             "metadata_valid": self.metadata_valid,
             "handler_registered": self.handler_registered,
             "dependencies_available": self.dependencies_available,
+            "available": self.available,
             "runtime_ready": self.runtime_ready,
             "live_verified": self.live_verified,
             "disabled": self.disabled,
             "blocked": self.blocked,
+            "last_verified_result": self.last_verified_result,
             "notes": self.notes,
             "errors": self.errors,
         }
@@ -65,11 +75,14 @@ class SkillRegistry:
         self,
         repo_root: Path,
         windows_adapter: NativeWindowsAdapter,
+        *,
+        app_memory: Optional[AppMemoryStore] = None,
     ) -> None:
         self.repo_root = Path(repo_root)
         self.windows_adapter = windows_adapter
+        self.app_memory = app_memory
         self._handlers: dict[str, SkillHandler] = {}
-        self._live_verified: set[str] = set()
+        self._live_verified: dict[str, str] = {}
         self._reports = {r.skill_dir: r for r in discover_skills(self.repo_root / "skills")}
         self._register_initial_handlers()
 
@@ -77,16 +90,20 @@ class SkillRegistry:
         self._handlers["system-doctor"] = self._run_system_doctor
         self._handlers["safe-pc-ops"] = self._run_safe_pc_ops
         self._handlers["quality-assurance"] = self._run_quality_assurance
+        self._handlers["memory-recall"] = self._run_memory_recall
+        self._handlers["document-reader"] = self._run_document_reader
 
-    def mark_live_verified(self, skill_name: str) -> None:
+    def mark_live_verified(self, skill_name: str, summary: str = "PASS") -> None:
         if skill_name in self._handlers:
-            self._live_verified.add(skill_name)
+            self._live_verified[skill_name] = summary
 
     def _deps_available(self, name: str) -> bool:
         if name == "safe-pc-ops":
             return os.name == "nt"
-        if name in {"system-doctor", "quality-assurance"}:
+        if name in {"system-doctor", "quality-assurance", "document-reader"}:
             return True
+        if name == "memory-recall":
+            return self.app_memory is not None or bool(os.environ.get("CHATGPT_HISTORY_DB", "").strip())
         return False
 
     def _run_system_doctor(self, params: dict[str, Any]) -> tuple[dict[str, Any], VerificationEvidence]:
@@ -94,10 +111,6 @@ class SkillRegistry:
         routing_path = self.repo_root / "config" / "model_routing.yaml"
         cfg = load_routing_config(routing_path)
         router = ModelRouter(cfg)
-        time_info = self.windows_adapter.get_system_time()
-        ram_info = self.windows_adapter.get_ram_usage()
-        cpu_info = self.windows_adapter.get_cpu_usage()
-        disk_info = self.windows_adapter.get_disk_summary()
         payload = {
             "ok": True,
             "no_local_models": cfg.no_local_models,
@@ -105,10 +118,10 @@ class SkillRegistry:
             "skills_runtime_bound": len(self._handlers),
             "providers": router.summarize_health(),
             "telemetry": {
-                "time": time_info,
-                "cpu": cpu_info,
-                "ram": ram_info,
-                "disk": disk_info,
+                "time": self.windows_adapter.get_system_time(),
+                "cpu": self.windows_adapter.get_cpu_usage(),
+                "ram": self.windows_adapter.get_ram_usage(),
+                "disk": self.windows_adapter.get_disk_summary(),
             },
         }
         ev = VerificationEvidence(
@@ -164,14 +177,11 @@ class SkillRegistry:
 
     def _run_quality_assurance(self, params: dict[str, Any]) -> tuple[dict[str, Any], VerificationEvidence]:
         _ = params
-        routing_ok = (self.repo_root / "config" / "model_routing.yaml").exists()
-        soul_ok = (self.repo_root / "config" / "SOUL.md").exists()
-        policy_ok = (self.repo_root / "config" / "safety_policy.md").exists()
         valid_skills = sum(1 for r in self._reports.values() if r.valid)
         checks = {
-            "routing_config_exists": routing_ok,
-            "soul_exists": soul_ok,
-            "safety_policy_exists": policy_ok,
+            "routing_config_exists": (self.repo_root / "config" / "model_routing.yaml").exists(),
+            "soul_exists": (self.repo_root / "config" / "SOUL.md").exists(),
+            "safety_policy_exists": (self.repo_root / "config" / "safety_policy.md").exists(),
             "all_skills_metadata_valid": valid_skills == len(self._reports) and len(self._reports) > 0,
             "windows_adapter_ready": os.name == "nt",
         }
@@ -184,6 +194,79 @@ class SkillRegistry:
         )
         return {"ok": all_ok, "checks": checks, "evidence_level": "LIVE_E2E"}, ev
 
+    def _run_memory_recall(self, params: dict[str, Any]) -> tuple[dict[str, Any], VerificationEvidence]:
+        query = str(params.get("query", "")).strip()
+        scope = str(params.get("scope", "owner-raj")).strip()
+        limit = int(params.get("limit", 5))
+        mode = str(params.get("mode", "app")).strip().lower()
+        if not query:
+            ev = VerificationEvidence(
+                evidence_type="memory_readback",
+                verified_by="memory_recall_handler",
+                passed=False,
+                summary="Empty query rejected.",
+            )
+            return {"ok": False, "error": "EMPTY_QUERY", "results": []}, ev
+
+        if mode == "historical":
+            res = search_historical_readonly(query, limit=limit)
+            ev = VerificationEvidence(
+                evidence_type="sqlite_ro_readback",
+                verified_by="memory_recall_handler",
+                passed=bool(res.get("ok")),
+                summary=f"Historical RO search ok={res.get('ok')} count={len(res.get('results', []))}.",
+            )
+            return res, ev
+
+        if self.app_memory is None:
+            ev = VerificationEvidence(
+                evidence_type="memory_readback",
+                verified_by="memory_recall_handler",
+                passed=False,
+                summary="AppMemoryStore not attached.",
+            )
+            return {"ok": False, "error": "MEMORY_STORE_UNAVAILABLE", "results": []}, ev
+
+        hits = self.app_memory.search(query, scope=scope, limit=limit)
+        ev = VerificationEvidence(
+            evidence_type="sqlite_readback",
+            verified_by="memory_recall_handler",
+            passed=True,
+            summary=f"AppMemory search returned {len(hits)} scoped result(s).",
+        )
+        return {"ok": True, "count": len(hits), "results": hits, "provenance": "memory_fact"}, ev
+
+    def _run_document_reader(self, params: dict[str, Any]) -> tuple[dict[str, Any], VerificationEvidence]:
+        filename = str(params.get("filename", "")).strip()
+        raw_bytes = params.get("raw_bytes")
+        question = str(params.get("question", "Give a short summary.")).strip()
+        if not isinstance(raw_bytes, (bytes, bytearray)) or not filename:
+            ev = VerificationEvidence(
+                evidence_type="document_qa",
+                verified_by="document_reader_handler",
+                passed=False,
+                summary="Missing document bytes or filename.",
+            )
+            return {"ok": False, "error": "MISSING_DOCUMENT"}, ev
+        try:
+            doc = extract_document(filename, bytes(raw_bytes))
+            qa = answer_document_question(doc, question)
+            ev = VerificationEvidence(
+                evidence_type="document_qa",
+                verified_by="document_reader_handler",
+                passed=bool(qa.get("ok")),
+                summary=f"Extracted '{doc.filename}' via {doc.parser} ({doc.size_bytes}B).",
+            )
+            return qa, ev
+        except DocumentValidationError as exc:
+            ev = VerificationEvidence(
+                evidence_type="document_validation",
+                verified_by="document_reader_handler",
+                passed=False,
+                summary=f"Document rejected: {exc.code}.",
+            )
+            return {"ok": False, "error": exc.code, "message": exc.message}, ev
+
     def list_statuses(self) -> list[RegisteredSkillStatus]:
         statuses: list[RegisteredSkillStatus] = []
         for name in sorted(self._reports.keys()):
@@ -192,16 +275,20 @@ class SkillRegistry:
             deps_ok = self._deps_available(name) if has_handler else False
             blocked = has_handler and not deps_ok
             runtime_ready = rep.valid and has_handler and deps_ok and not blocked
+            last_ver = self._live_verified.get(name)
             statuses.append(
                 RegisteredSkillStatus(
                     name=name,
+                    installed=True,
                     metadata_valid=rep.valid,
                     handler_registered=has_handler,
                     dependencies_available=deps_ok,
+                    available=runtime_ready,
                     runtime_ready=runtime_ready,
-                    live_verified=(name in self._live_verified),
+                    live_verified=(last_ver is not None),
                     disabled=False,
                     blocked=blocked,
+                    last_verified_result=last_ver,
                     notes=(
                         "Runtime handler bound."
                         if has_handler
@@ -218,7 +305,10 @@ class SkillRegistry:
             raise KeyError(f"Skill '{name}' has no registered runtime handler.")
         if not self._deps_available(name):
             raise RuntimeError(f"Skill '{name}' dependencies unavailable on this host.")
-        return handler(params or {})
+        out, ev = handler(params or {})
+        if ev is not None and ev.passed:
+            self.mark_live_verified(name, ev.summary)
+        return out, ev
 
     def runtime_bound_count(self) -> int:
         return len(self._handlers)

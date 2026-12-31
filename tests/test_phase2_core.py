@@ -369,7 +369,13 @@ def test_skill_registry_binds_exact_three_skills(tmp_path: Path) -> None:
     statuses = reg.list_statuses()
     assert len(statuses) == 10
     bound = {s.name for s in statuses if s.handler_registered}
-    assert bound == {"system-doctor", "safe-pc-ops", "quality-assurance"}
+    assert bound == {
+        "system-doctor",
+        "safe-pc-ops",
+        "quality-assurance",
+        "memory-recall",
+        "document-reader",
+    }
     qa_out, qa_ev = reg.execute_skill("quality-assurance")
     assert qa_out["ok"] is True and qa_ev is not None and qa_ev.passed is True
     doc_out, doc_ev = reg.execute_skill("system-doctor")
@@ -447,7 +453,7 @@ def test_fastapi_core_auth_validation_offline_and_ws(tmp_path: Path) -> None:
         ev_res = client.get(f"/api/tasks/{tid}/events", headers=headers)
         assert ev_res.status_code == 200 and ev_res.json()["count"] >= 4
         sk_res = client.get("/api/skills", headers=headers)
-        assert sk_res.status_code == 200 and sk_res.json()["handler_registered_count"] == 3
+        assert sk_res.status_code == 200 and sk_res.json()["handler_registered_count"] == 5
 
         # WebSocket auth check
         with client.websocket_connect("/ws/tasks", headers=headers) as ws:
