@@ -527,8 +527,8 @@ def test_all_ten_skills_honest_statuses(tmp_path: Path) -> None:
     sts = {s.name: s for s in reg.list_statuses()}
     assert len(sts) == 10
     assert all(s.handler_registered for s in sts.values())
-    assert sts["research-brief"].blocked is True
-    assert sum(1 for s in sts.values() if s.runtime_ready) == 9
+    assert sts["research-brief"].blocked is False  # RSS/Atom & approved URL mode ready in v0.5.0
+    assert sum(1 for s in sts.values() if s.runtime_ready) == 10
 
     # raj-video-lab never invents prices or sends automatically
     rvl, ev_rvl = reg.execute_skill("raj-video-lab", {"bride_name": "Priya", "groom_name": "Rahul"})

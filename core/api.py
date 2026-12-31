@@ -31,19 +31,25 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from adapters.base import get_planned_adapter_registry
+from adapters.external_cua import list_external_cua_statuses
+from adapters.hermes_adapter import HermesAdapter
 from adapters.native_windows import NativeWindowsAdapter
+from adapters.openclaw_adapter import OpenClawAdapter
 from channels.telegram.adapter import TelegramChannelAdapter
 from channels.telegram.authorization import TelegramAuthConfig
 from channels.telegram.receiver import TelegramOffsetStore
+from channels.telegram.status_store import TelegramStatusStore
 from core.contracts import ChannelType, IncomingCommand, TargetDevice, UserIdentity
 from core.conversation_engine import ConversationEngine
 from core.model_router import ModelRouter, load_routing_config
 from core.orchestrator import CommandOrchestrator, RemoteTransport
 from core.policy_engine import PolicyEngine, redact_secrets
+from core.scheduler import ProactiveScheduler
+from core.scheduler_worker import SchedulerWorker
 from core.skill_registry import SkillRegistry
 from core.task_journal import JournalTask, TaskJournal, resolve_default_data_dir
 from core.task_recovery import recover_after_restart
-from core.scheduler import ProactiveScheduler
+from research.service import ResearchService
 from devices.command_dispatcher import CommandDispatcher
 from devices.device_registry import DeviceRegistry
 from devices.node_protocol import DeviceRegisterRequest, DeviceTelemetry, HeartbeatRequest
@@ -59,7 +65,23 @@ from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.provider_registry import ProviderRegistry
 
-CORE_VERSION = "0.4.0"
+CORE_VERSION = "0.5.0"
+
+
+class ReminderCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=240)
+    due_at_iso: str = Field(..., min_length=10, max_length=64)
+    priority: str = Field(default="normal", pattern="^(low|normal|critical)$")
+    missed_policy: str = Field(default="fire_once", pattern="^(fire_once|skip)$")
+
+
+class ResearchFetchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    urls: list[str] = Field(..., min_length=1, max_length=10)
+    max_excerpt_chars: int = Field(default=600, ge=100, le=2000)
 
 
 class CommandRequestBody(BaseModel):
@@ -151,8 +173,12 @@ def create_app(
     register_local_device: bool = False,
     remote_transport: Optional[RemoteTransport] = None,
     provider_registry: Optional[ProviderRegistry] = None,
+    scheduler_sink: Optional[Any] = None,
+    enable_scheduler_worker: bool = True,
+    scheduler_poll_sec: float = 1.0,
+    research_service: Optional[ResearchService] = None,
 ) -> FastAPI:
-    """Create a fully wired, isolated-friendly FastAPI JARVIS Core v0.3.0 instance."""
+    """Create a fully wired, isolated-friendly FastAPI JARVIS Core v0.5.0 instance."""
     root = Path(repo_root) if repo_root else Path(__file__).resolve().parent.parent
     runtime_dir = Path(data_dir) if data_dir else resolve_default_data_dir(root)
     runtime_dir.mkdir(parents=True, exist_ok=True)
@@ -166,8 +192,15 @@ def create_app(
     sessions = SessionStore(runtime_dir / "sessions.db")
     preferences = PreferenceStore(runtime_dir / "preferences.db")
     projects = ProjectMemoryStore(runtime_dir / "project_memory.db")
-    scheduler = ProactiveScheduler(runtime_dir / "scheduler.db")
+    scheduler = ProactiveScheduler(runtime_dir / "scheduler.db", sink=scheduler_sink)
+    scheduler_worker = SchedulerWorker(
+        scheduler,
+        lock_path=runtime_dir / "scheduler_worker.lock",
+        poll_interval_sec=scheduler_poll_sec,
+    )
     tg_offsets = TelegramOffsetStore(runtime_dir / "telegram_offsets.db")
+    tg_status = TelegramStatusStore(runtime_dir / "telegram_status.db")
+    research_svc = research_service or ResearchService()
     providers = provider_registry or ProviderRegistry()
     dispatcher = CommandDispatcher()
     active_transport = remote_transport if remote_transport is not None else WebSocketRemoteTransport(dispatcher)
@@ -177,7 +210,13 @@ def create_app(
         device_id=local_device_id,
         qa_dir=runtime_dir / "qa_sandbox",
     )
-    skills = SkillRegistry(root, windows_adapter, app_memory=app_memory, scheduler=scheduler)
+    skills = SkillRegistry(
+        root,
+        windows_adapter,
+        app_memory=app_memory,
+        scheduler=scheduler,
+        research_service=research_svc,
+    )
     ws_hub = _ScopedWebSocketHub()
     main_loop_ref: dict[str, Optional[asyncio.AbstractEventLoop]] = {"loop": None}
 
@@ -222,12 +261,15 @@ def create_app(
         engine=engine,
         auth=TelegramAuthConfig.from_env(),
         offset_store=tg_offsets,
+        status_store=tg_status,
     )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         main_loop_ref["loop"] = asyncio.get_running_loop()
         _app.state.last_recovery = await asyncio.to_thread(recover_after_restart, journal)
+        if enable_scheduler_worker:
+            await scheduler_worker.start()
         if register_local_device:
             sess_id = f"sess-{uuid.uuid4().hex[:10]}"
             devices.register(
@@ -245,12 +287,15 @@ def create_app(
             _app.state.local_session_id = sess_id
         yield
         main_loop_ref["loop"] = None
+        if enable_scheduler_worker:
+            await scheduler_worker.stop()
         await providers.aclose()
         journal.close()
         devices.close()
         conversations.close()
         sessions.close()
         scheduler.close()
+        tg_status.close()
 
     app = FastAPI(title="JARVIS Core API", version=CORE_VERSION, lifespan=lifespan)
     app.state.journal = journal
@@ -264,9 +309,12 @@ def create_app(
     app.state.orchestrator = orchestrator
     app.state.engine = engine
     app.state.telegram = telegram
+    app.state.tg_status = tg_status
     app.state.providers = providers
     app.state.dispatcher = dispatcher
     app.state.scheduler = scheduler
+    app.state.scheduler_worker = scheduler_worker
+    app.state.research_service = research_svc
     app.state.repo_root = root
     app.state.data_dir = runtime_dir
 
@@ -605,6 +653,45 @@ def create_app(
     async def list_reminders(actor: UserIdentity = Depends(require_auth)) -> dict[str, Any]:
         items = await asyncio.to_thread(scheduler.list_reminders, actor_ref=actor.actor_ref)
         return {"count": len(items), "reminders": items}
+
+    @app.post("/api/reminders")
+    async def create_reminder_endpoint(
+        body: ReminderCreateBody,
+        actor: UserIdentity = Depends(require_auth),
+    ) -> JSONResponse:
+        try:
+            due = datetime.fromisoformat(body.due_at_iso)
+            if due.tzinfo is None:
+                due = due.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": "INVALID_DUE_AT"})
+        rem = await asyncio.to_thread(
+            scheduler.create_reminder,
+            actor_ref=actor.actor_ref,
+            title=body.title,
+            due_at=due,
+            priority=body.priority,
+            missed_policy=body.missed_policy,
+        )
+        return JSONResponse(status_code=200, content={"ok": True, "reminder": rem})
+
+    @app.get("/api/scheduler/status", dependencies=[Depends(require_auth)])
+    async def scheduler_status() -> dict[str, Any]:
+        return scheduler_worker.status()
+
+    @app.get("/api/adapters/status", dependencies=[Depends(require_auth)])
+    async def adapters_status() -> dict[str, Any]:
+        return {
+            "hermes": HermesAdapter().detect_installation(),
+            "openclaw": OpenClawAdapter(native_telegram_active=bool(telegram.status().get("polling_active"))).detect_installation(),
+            "external_cua": list_external_cua_statuses(),
+            "research": research_svc.status(),
+        }
+
+    @app.post("/api/research/fetch", dependencies=[Depends(require_auth)])
+    async def research_fetch_endpoint(body: ResearchFetchBody) -> JSONResponse:
+        res = await asyncio.to_thread(research_svc.research_urls, body.urls, max_excerpt_chars=body.max_excerpt_chars)
+        return JSONResponse(status_code=200 if res.get("ok") else 400, content=res)
 
     @app.post("/api/reminders/{reminder_id}/cancel")
     async def cancel_reminder(reminder_id: str, actor: UserIdentity = Depends(require_auth)) -> dict[str, Any]:

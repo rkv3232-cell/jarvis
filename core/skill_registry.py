@@ -27,6 +27,7 @@ from documents.extractor import extract_document
 from documents.validator import DocumentValidationError
 from memory.app_memory import AppMemoryStore
 from memory.historical_search import search_historical_readonly
+from research.service import ResearchService
 
 SkillHandler = Callable[[dict[str, Any]], tuple[dict[str, Any], Optional[VerificationEvidence]]]
 
@@ -81,11 +82,13 @@ class SkillRegistry:
         *,
         app_memory: Optional[AppMemoryStore] = None,
         scheduler: Optional[ProactiveScheduler] = None,
+        research_service: Optional[ResearchService] = None,
     ) -> None:
         self.repo_root = Path(repo_root)
         self.windows_adapter = windows_adapter
         self.app_memory = app_memory
         self.scheduler = scheduler
+        self.research_service = research_service or ResearchService()
         self._handlers: dict[str, SkillHandler] = {}
         self._live_verified: dict[str, str] = {}
         self._reports = {r.skill_dir: r for r in discover_skills(self.repo_root / "skills")}
@@ -111,8 +114,9 @@ class SkillRegistry:
         if name == "safe-pc-ops":
             return os.name == "nt"
         if name == "research-brief":
-            # Only ready if an approved research backend API key is explicitly configured
-            return bool(os.environ.get("TAVILY_API_KEY", "").strip() or os.environ.get("JARVIS_RESEARCH_BACKEND_URL", "").strip())
+            # RSS/Atom & explicit approved public URL fetch are ready without paid keys
+            st = self.research_service.status()
+            return bool(st["rss_atom_ready"] and st["approved_url_fetch_ready"])
         if name == "memory-recall":
             return self.app_memory is not None or bool(os.environ.get("CHATGPT_HISTORY_DB", "").strip())
         return name in self._handlers
@@ -257,22 +261,30 @@ class SkillRegistry:
         return payload, ev
 
     def _run_research_brief(self, params: dict[str, Any]) -> tuple[dict[str, Any], VerificationEvidence]:
-        _ = params
-        if not self._deps_available("research-brief"):
+        raw_urls = params.get("urls") or params.get("feed_urls") or []
+        if isinstance(raw_urls, str):
+            raw_urls = [raw_urls]
+        urls = [str(u).strip() for u in raw_urls if str(u).strip()]
+        if not urls:
             ev = VerificationEvidence(
                 evidence_type="capability_check",
                 verified_by="research_brief_handler",
                 passed=False,
-                summary="No approved research backend configured (never fabricates search results).",
+                summary="No approved URL/RSS feed supplied (free web-search key unconfigured; never fabricates results).",
             )
-            return {"ok": False, "error": "RESEARCH_BACKEND_UNCONFIGURED"}, ev
+            return {
+                "ok": False,
+                "error": "NO_APPROVED_SOURCE_URLS",
+                "backend_status": self.research_service.status(),
+            }, ev
+        res = self.research_service.research_urls(urls, max_excerpt_chars=int(params.get("max_excerpt_chars", 600)))
         ev = VerificationEvidence(
-            evidence_type="capability_check",
+            evidence_type="research_fetch",
             verified_by="research_brief_handler",
-            passed=False,
-            summary="Live HTTP web search execution deferred until explicit authorized test.",
+            passed=bool(res.get("ok")),
+            summary=f"Fetched {res.get('count', 0)} item(s) from {len(urls)} approved source(s).",
         )
-        return {"ok": False, "error": "RESEARCH_NOT_EXECUTED_IN_OFFLINE_MODE"}, ev
+        return res, ev
 
     def _run_study_helper(self, params: dict[str, Any]) -> tuple[dict[str, Any], VerificationEvidence]:
         topic = str(params.get("topic", "")).strip().casefold()

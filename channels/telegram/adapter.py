@@ -13,6 +13,7 @@ from channels.telegram.command_router import parse_slash_command, render_help_te
 from channels.telegram.message_formatter import quick_inline_menu, split_telegram_message
 from channels.telegram.progress import format_task_result_message
 from channels.telegram.receiver import TelegramOffsetStore
+from channels.telegram.status_store import ReceiverLifecycleState, TelegramStatusStore
 from core.contracts import ChannelType, TargetDevice, UserIdentity
 from core.conversation_engine import ConversationEngine
 from core.task_journal import DurableTaskState
@@ -29,22 +30,37 @@ class TelegramChannelAdapter:
         offset_store: TelegramOffsetStore,
         stale_update_sec: int = 300,
         explicit_save_dir: Optional[Path] = None,
+        status_store: Optional[TelegramStatusStore] = None,
     ) -> None:
         self.engine = engine
         self.auth = auth
         self.offsets = offset_store
+        self.status_store = status_store
         self.stale_update_sec = stale_update_sec
         self.explicit_save_dir = explicit_save_dir
         self._target_by_chat: dict[str, TargetDevice] = {}
 
     def status(self) -> dict[str, Any]:
+        tok_ok = bool(os.environ.get("TELEGRAM_BOT_TOKEN", "").strip())
+        allow_ok = self.auth.is_configured()
+        if self.status_store is not None:
+            snap = self.status_store.snapshot(token_configured=tok_ok, allowlist_configured=allow_ok)
+        else:
+            state = ReceiverLifecycleState.CONFIGURED if (tok_ok and allow_ok) else ReceiverLifecycleState.DISABLED
+            snap = {
+                "state": state.value,
+                "polling_active": False,
+                "pid": None,
+                "last_poll_age_sec": None,
+                "last_error_code": None,
+                "updates_processed": 0,
+            }
         return {
             "channel": "telegram",
-            "token_configured": bool(os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()),
-            "owner_allowlist_configured": self.auth.is_configured(),
-            "polling_active": False,  # Never auto-starts a competing receiver!
+            "token_configured": tok_ok,
+            "owner_allowlist_configured": allow_ok,
             "last_offset": self.offsets.get_last_offset(),
-            "note": "Use mocked tests or confirm no other receiver/webhook is active before live polling.",
+            **snap,
         }
 
     async def handle_update(

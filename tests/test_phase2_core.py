@@ -372,13 +372,13 @@ def test_skill_registry_binds_exact_three_skills(tmp_path: Path) -> None:
     assert len(bound) == 10
     assert "research-brief" in bound
     by_name = {s.name: s for s in statuses}
-    assert by_name["research-brief"].blocked is True  # Honest: no live search backend configured
+    assert by_name["research-brief"].blocked is False  # RSS/Atom & approved URL mode ready in v0.5.0
     qa_out, qa_ev = reg.execute_skill("quality-assurance")
     assert qa_out["ok"] is True and qa_ev is not None and qa_ev.passed is True
     doc_out, doc_ev = reg.execute_skill("system-doctor")
     assert doc_out["ok"] is True and doc_ev.passed is True
     rb_out, rb_ev = reg.execute_skill("research-brief")
-    assert rb_out["ok"] is False and rb_out["error"] == "RESEARCH_BACKEND_UNCONFIGURED"
+    assert rb_out["ok"] is False and rb_out["error"] == "NO_APPROVED_SOURCE_URLS"
     assert rb_ev is not None and rb_ev.passed is False
 
 

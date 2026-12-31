@@ -22,3 +22,13 @@
 - **Verification:** `16/16` + `11/11` + `8/8` + `6/6` = **`41/41 PASS, 0 FAIL, 0 SKIPPED`**; all `10/10` `.ps1` scripts `PARSE_ERRORS=0`.
 - **Docs Updated:** `README.md`, `SESSION_LOG.md`, `docs/{API_REFERENCE,ARCHITECTURE,CURRENT_PROGRESS,DEVICE_PROTOCOL,NEXT_PHASE,PERFORMANCE_REPORT,PHASE_4_TEST_REPORT,PROVIDER_SETUP,RAJ_PC_SETUP,REPOSITORY_COMPARISON_V04,TELEGRAM_SETUP,THIRD_PARTY_INTEGRATION_BLUEPRINT}.md`.
 - **Next Step:** Phase 5 on physical RAJ PC (`docs/NEXT_PHASE.md`).
+
+## 2026-12-31 — Night Agent (Laptop) — Prompt 05 (`v0.5.0`)
+- **Issue A (Telegram Status):** Added `channels/telegram/status_store.py`; wired live lifecycle states (`disabled`..`polling`/`stale`/`conflicted`/`failed`) and `last_poll_age_sec` into `runner.py`, `adapter.py`, and `core/api.py`.
+- **Issue B (Scheduler Worker):** Added `core/scheduler_worker.py` (single-owner lock, zero busy waiting) + atomic `status='firing'` claim in `core/scheduler.py`; wired into FastAPI lifespan with `POST /api/reminders` & `GET /api/scheduler/status`.
+- **MCP `stdio` Server:** Added zero-dependency `mcp_server/server.py` (16 narrow typed tools, JSON-RPC 2.0 `stdio`, Policy + TaskJournal + Verifier, real child-process pipe test PASS).
+- **Agent & CUA Boundaries:** Added `core/delegation_guard.py`, `adapters/{hermes_adapter,openclaw_adapter,external_cua}.py`, `scripts/raj_pc_discover_agents.ps1`.
+- **Playwright Browser & Windows QA Editor:** Added `adapters/browser_playwright.py` + `tests/fixtures/qa_site.html` (real cached `chromium-1148` E2E PASS); extended `adapters/native_windows.py` with `get_foreground_window_info` & `run_qa_editor_marker_flow` (focus-change abort guard PASS).
+- **Research Backend:** Added `research/service.py` (RSS/Atom + approved URLs, DOCTYPE/ENTITY & SSRF/redirect guards, dedup), wired into `research-brief` & `POST /api/research/fetch`.
+- **Verification & Benchmark:** `49/49 PASS` (`16+11+8+6+8`, `0 FAIL`, `0 SKIPPED`), `11/11` `.ps1` scripts `PARSE_ERRORS=0`. Warm `n=30`: `/health` median `1.56 ms`, `/api/commands` median `6.05 ms`, `/api/chat` median `6.42 ms`, RSS `55.35 MB`.
+- **Next Step:** Phase 6 on physical RAJ PC (`docs/NEXT_PHASE.md`).

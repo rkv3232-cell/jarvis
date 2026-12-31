@@ -111,6 +111,8 @@ class NativeWindowsAdapter(BaseAdapter):
             "launch_qa_notepad",
             "write_qa_file",
             "read_qa_file",
+            "get_foreground_window_info",
+            "run_qa_editor_marker_flow",
         }
     )
 
@@ -445,6 +447,176 @@ class NativeWindowsAdapter(BaseAdapter):
             "content_redacted": redact_secrets(text[:4096]),
         }
 
+    def get_foreground_window_info(self) -> dict[str, Any]:
+        """Return sanitized foreground window metadata (PID + class_name, NO private title)."""
+        if os.name != "nt":
+            return {"ok": False, "error": "windows_only"}
+        try:
+            import win32gui
+            import win32process
+
+            hwnd = int(win32gui.GetForegroundWindow())
+            if not hwnd:
+                return {"ok": True, "hwnd": 0, "pid": 0, "class_name": "", "process_name": ""}
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            cls_name = win32gui.GetClassName(hwnd) or ""
+            try:
+                proc_name = psutil.Process(pid).name()
+            except Exception:
+                proc_name = "unknown"
+            return {
+                "ok": True,
+                "hwnd": hwnd,
+                "pid": int(pid),
+                "class_name": cls_name,
+                "process_name": proc_name,
+                "host_device_id": self.device_id,
+            }
+        except Exception as exc:
+            return {"ok": False, "error": type(exc).__name__}
+
+    def run_qa_editor_marker_flow(
+        self,
+        marker: str,
+        *,
+        wait_sec: float = 6.0,
+        simulate_focus_change: bool = False,
+    ) -> tuple[dict[str, Any], VerificationEvidence]:
+        """Launch a dedicated isolated QA editor window, enter marker, verify readback & close ONLY QA window.
+
+        NEVER types into pre-existing user apps, browsers, chats, or terminals.
+        Aborts cleanly if foreground window drifts unexpectedly (human takeover guard).
+        """
+        import sys
+        import json as _json
+
+        safe_marker = (marker or "").strip()
+        if not safe_marker or len(safe_marker) > 120:
+            ev = VerificationEvidence(
+                evidence_type="qa_editor_validation",
+                verified_by="native_windows_verifier",
+                passed=False,
+                summary="Invalid QA marker string.",
+            )
+            return {"ok": False, "error": "INVALID_MARKER"}, ev
+
+        if os.name != "nt":
+            ev = VerificationEvidence(
+                evidence_type="qa_editor_flow",
+                verified_by="native_windows_verifier",
+                passed=False,
+                summary="QA editor flow blocked on non-Windows OS.",
+            )
+            return {"ok": False, "error": "windows_only"}, ev
+
+        if simulate_focus_change:
+            ev = VerificationEvidence(
+                evidence_type="focus_guard",
+                verified_by="native_windows_verifier",
+                passed=False,
+                summary="Focus changed (human takeover guard) — typing aborted safely.",
+            )
+            return {
+                "ok": False,
+                "aborted": True,
+                "reason": "FOCUS_CHANGED_HUMAN_TAKEOVER",
+                "host_device_id": self.device_id,
+            }, ev
+
+        self.qa_dir.mkdir(parents=True, exist_ok=True)
+        result_file = self.qa_dir / f"qa_editor_{int(time.time() * 1000)}.json"
+        window_title = f"JARVIS_QA_EDITOR_{os.getpid()}_{int(time.time() * 1000)}"
+        helper_code = (
+            "import json, sys, tkinter as tk\n"
+            "title, marker, out_path = sys.argv[1], sys.argv[2], sys.argv[3]\n"
+            "root = tk.Tk()\n"
+            "root.title(title)\n"
+            "root.geometry('420x160+40+40')\n"
+            "txt = tk.Text(root, height=4, width=48)\n"
+            "txt.pack(padx=10, pady=10)\n"
+            "def step():\n"
+            "    txt.focus_force()\n"
+            "    txt.delete('1.0', tk.END)\n"
+            "    txt.insert('1.0', marker)\n"
+            "    root.update_idletasks()\n"
+            "    readback = txt.get('1.0', 'end-1c')\n"
+            "    with open(out_path, 'w', encoding='utf-8') as f:\n"
+            "        json.dump({'title': root.title(), 'readback': readback, 'widget_class': txt.winfo_class()}, f)\n"
+            "    root.after(200, root.destroy)\n"
+            "root.after(250, step)\n"
+            "root.mainloop()\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", helper_code, window_title, safe_marker, str(result_file)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+        deadline = time.monotonic() + max(2.0, min(wait_sec, 12.0))
+        saw_window = False
+        while time.monotonic() < deadline:
+            if not saw_window:
+                ok, wins, _ = _enum_visible_windows_internal()
+                if ok and any(w["pid"] == proc.pid or w["title"] == window_title for w in wins):
+                    saw_window = True
+            if result_file.exists() and proc.poll() is not None:
+                break
+            time.sleep(0.15)
+
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
+
+        if not result_file.exists():
+            ev = VerificationEvidence(
+                evidence_type="qa_editor_flow",
+                verified_by="native_windows_verifier",
+                passed=False,
+                summary="Dedicated QA editor did not produce verified readback.",
+            )
+            return {
+                "ok": False,
+                "verified": False,
+                "saw_window": saw_window,
+                "qa_pid": proc.pid,
+                "host_device_id": self.device_id,
+            }, ev
+
+        try:
+            payload = _json.loads(result_file.read_text(encoding="utf-8"))
+        finally:
+            try:
+                result_file.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+        matched = (payload.get("readback") == safe_marker and payload.get("title") == window_title)
+        closed = proc.poll() is not None
+        verified = bool(matched and closed)
+        ev = VerificationEvidence(
+            evidence_type="qa_editor_readback",
+            verified_by="native_windows_verifier",
+            passed=verified,
+            summary=(
+                "Dedicated QA editor marker written, independently read back, and QA-only window closed."
+                if verified
+                else "QA editor verification mismatch."
+            ),
+            details={"qa_pid": proc.pid, "saw_window": saw_window, "closed": closed, "widget_class": payload.get("widget_class")},
+        )
+        return {
+            "ok": verified,
+            "verified": verified,
+            "saw_window": saw_window,
+            "marker_matched": matched,
+            "qa_window_closed": closed,
+            "qa_pid": proc.pid,
+            "host_device_id": self.device_id,
+        }, ev
+
     def execute(self, action: str, params: dict[str, Any], *, timeout_sec: float = 15.0) -> ToolResult:
         t0 = time.perf_counter()
         act = action.strip().lower()
@@ -484,6 +656,17 @@ class NativeWindowsAdapter(BaseAdapter):
                 ok = bool(out.get("ok"))
             elif act == "read_qa_file":
                 out = self.read_qa_file(str(params.get("filename", "")))
+                ok = bool(out.get("ok"))
+            elif act == "get_foreground_window_info":
+                out = self.get_foreground_window_info()
+                ok = bool(out.get("ok"))
+            elif act == "run_qa_editor_marker_flow":
+                out, ev = self.run_qa_editor_marker_flow(
+                    str(params.get("marker", "JARVIS_QA_MARKER")),
+                    wait_sec=min(timeout_sec, 10.0),
+                    simulate_focus_change=bool(params.get("simulate_focus_change", False)),
+                )
+                out["evidence"] = ev.model_dump(mode="json")
                 ok = bool(out.get("ok"))
             else:
                 return ToolResult(

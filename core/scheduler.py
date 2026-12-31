@@ -72,11 +72,18 @@ class ProactiveScheduler:
                     status TEXT NOT NULL DEFAULT 'scheduled',
                     last_fired_key TEXT,
                     fire_count INTEGER NOT NULL DEFAULT 0,
+                    retry_count INTEGER NOT NULL DEFAULT 0,
+                    last_delivery_status TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
                 """
             )
+            cols = {r["name"] for r in con.execute("PRAGMA table_info(reminders);").fetchall()}
+            if "retry_count" not in cols:
+                con.execute("ALTER TABLE reminders ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;")
+            if "last_delivery_status" not in cols:
+                con.execute("ALTER TABLE reminders ADD COLUMN last_delivery_status TEXT;")
             con.execute(
                 """
                 CREATE TABLE IF NOT EXISTS alert_dedup (
@@ -239,6 +246,27 @@ class ProactiveScheduler:
             if row["last_fired_key"] == fire_key:
                 continue  # Duplicate fire prevention
 
+            # Atomic claim: prevents double firing across concurrent workers
+            con.execute("BEGIN IMMEDIATE;")
+            try:
+                cur = con.execute(
+                    """
+                    UPDATE reminders
+                    SET status = 'firing', updated_at = ?
+                    WHERE reminder_id = ? AND status = 'scheduled'
+                      AND (last_fired_key IS NULL OR last_fired_key != ?);
+                    """,
+                    (now_iso, rid, fire_key),
+                )
+                claimed = cur.rowcount == 1
+                con.execute("COMMIT;")
+            except Exception:
+                if con.in_transaction:
+                    con.execute("ROLLBACK;")
+                raise
+            if not claimed:
+                continue
+
             # Fire through pluggable notification sink (never sends externally during tests)
             event = {
                 "reminder_id": rid,
@@ -248,38 +276,60 @@ class ProactiveScheduler:
                 "due_at": row["due_at"],
                 "fired_at": now_iso,
             }
+            delivery_status = "delivered_sink" if self.sink is not None else "no_sink_recorded"
+            sink_ok = True
             if self.sink is not None:
-                self.sink(event)
+                try:
+                    self.sink(event)
+                except Exception as exc:
+                    sink_ok = False
+                    delivery_status = f"failed:{type(exc).__name__}"
 
             con.execute("BEGIN IMMEDIATE;")
             try:
-                if row["recurrence_sec"]:
+                if not sink_ok:
+                    retries = int(row["retry_count"] or 0) + 1
+                    next_status = "failed" if retries >= 3 else "scheduled"
+                    con.execute(
+                        """
+                        UPDATE reminders
+                        SET status = ?, retry_count = ?, last_delivery_status = ?, updated_at = ?
+                        WHERE reminder_id = ?;
+                        """,
+                        (next_status, retries, delivery_status[:120], now_iso, rid),
+                    )
+                elif row["recurrence_sec"]:
                     next_due = due_dt + timedelta(seconds=int(row["recurrence_sec"]))
                     if next_due <= current:
                         next_due = current + timedelta(seconds=int(row["recurrence_sec"]))
                     con.execute(
                         """
                         UPDATE reminders
-                        SET due_at = ?, last_fired_key = ?, fire_count = fire_count + 1, updated_at = ?
+                        SET status = 'scheduled', due_at = ?, last_fired_key = ?,
+                            fire_count = fire_count + 1, retry_count = 0,
+                            last_delivery_status = ?, updated_at = ?
                         WHERE reminder_id = ?;
                         """,
-                        (_utc_iso(next_due), fire_key, now_iso, rid),
+                        (_utc_iso(next_due), fire_key, delivery_status[:120], now_iso, rid),
                     )
                 else:
                     con.execute(
                         """
                         UPDATE reminders
-                        SET status = 'fired', last_fired_key = ?, fire_count = fire_count + 1, updated_at = ?
+                        SET status = 'fired', last_fired_key = ?,
+                            fire_count = fire_count + 1, retry_count = 0,
+                            last_delivery_status = ?, updated_at = ?
                         WHERE reminder_id = ?;
                         """,
-                        (fire_key, now_iso, rid),
+                        (fire_key, delivery_status[:120], now_iso, rid),
                     )
                 con.execute("COMMIT;")
             except Exception:
                 if con.in_transaction:
                     con.execute("ROLLBACK;")
                 raise
-            fired.append(rid)
+            if sink_ok:
+                fired.append(rid)
 
         return {
             "fired": fired,

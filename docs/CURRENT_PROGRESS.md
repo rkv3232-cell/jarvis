@@ -1,15 +1,17 @@
-# JARVIS v0.4.0 — Current Progress Checkpoint (Prompt 04 COMPLETE)
+# JARVIS v0.5.0 — Current Progress Checkpoint (Prompt 05 COMPLETE)
 
-- **Version:** `v0.4.0`
-- **All Milestones Completed:**
-  - Milestone 1: Profiling + `core/sqlite_pool.py` (**`15.2×`** `/api/commands`, **`17.5×`** `/api/chat`)
-  - Milestone 2: `channels/telegram/{client,runner}.py` + `scripts/{start,stop,telegram_doctor}.ps1` + mock HTTP server verified
-  - Milestone 3: `scripts/provider_doctor.py` + `devices/{pairing,connection_health,command_dispatcher,remote_transport,node_connection,node_runtime}.py` + `scripts/{start,stop,node_doctor}.ps1` + `WS /ws/node`
-  - Milestone 4: 7-format doc verification + CSV `Header=Value` fix + `POST /api/documents/upload` + `core/scheduler.py` + `10/10` registered skills (`9` ready, `1` honestly blocked `research-brief`)
-  - Milestone 5: `THIRD_PARTY_INTEGRATION_BLUEPRINT.md`, `REPOSITORY_COMPARISON_V04.md`, `test_phase4_connectivity.py` (`41/41 PASS`), full docs
-- **Blockers (External Only):**
-  - Physical RAJ PC offline for real cross-machine E2E
-  - Live cloud provider calls pending confirmed free-tier keys/models
-  - Live Telegram polling pending credentials + zero-competing-receiver confirmation
-  - `research-brief` pending approved search backend key
-- **Resume Point:** Pull `origin/main` on RAJ PC and start Phase 5 (`docs/NEXT_PHASE.md`).
+- **Version:** `v0.5.0`
+- **Completed Prompt 05 Milestones:**
+  - **Issue A (Telegram Status):** `channels/telegram/status_store.py` wired into `runner.py`, `adapter.py`, and `core/api.py` (real persisted lifecycle states, stale heartbeat detection, `last_poll_age_sec`).
+  - **Issue B (Scheduler Worker):** `core/scheduler_worker.py` + atomic `status='firing'` claim in `core/scheduler.py` + FastAPI lifespan startup/shutdown + `GET /api/scheduler/status` & `POST /api/reminders`.
+  - **MCP `stdio` Server:** `mcp_server/server.py` (16 narrow typed tools, zero shell/FS/cred/approval tools, real spawned child-process JSON-RPC 2.0 test).
+  - **Agent & CUA Boundaries:** `core/delegation_guard.py`, `adapters/{hermes_adapter,openclaw_adapter,external_cua}.py`, `scripts/raj_pc_discover_agents.ps1`.
+  - **Real Playwright Browser Automation:** `adapters/browser_playwright.py` + `tests/fixtures/qa_site.html` (pre-installed `chromium-1148`, isolated context, untrusted page flagging).
+  - **Advanced Native Windows Automation:** `adapters/native_windows.py` (`get_foreground_window_info`, `run_qa_editor_marker_flow` with focus-change abort guard).
+  - **Real Research Backend:** `research/service.py` (RSS/Atom + explicit approved URLs, DOCTYPE/ENTITY block, SSRF/redirect IP guard, dedup) wired into `research-brief` & `POST /api/research/fetch`.
+  - **Workflows A–G & Regression:** Verified end-to-end (exact counts recorded in `docs/PHASE_5_TEST_REPORT.md`).
+- **Remaining External Blockers (Honest):**
+  - Physical RAJ PC offline (cross-machine E2E pending)
+  - Live Cloud AI calls (`GROQ`/`OPENROUTER` keys absent; `GEMINI` authorized free-tier model unconfirmed; zero paid spend allowed)
+  - Live Telegram polling (credentials absent; single-receiver opt-in only)
+  - `Hermes`, `OpenClaw`, `OpenSky`, `NOCA`, `NemoClaw`, `OpenShell`, `mcp` PyPI SDK, `pywinauto`, `defusedxml` not installed on Laptop
