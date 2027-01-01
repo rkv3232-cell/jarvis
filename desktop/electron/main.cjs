@@ -12,12 +12,12 @@
  * - Zero global disruptive shortcuts (uses safe local window menu/shortcuts only).
  */
 
-const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.6.2';
+const DESKTOP_VERSION = '0.7.0';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -33,10 +33,17 @@ const seenTaskEventKeys = new Set();
 
 const DEFAULT_PREFS = {
   theme: 'dark',
-  displayMode: 'hud', // 'hud' | 'dock' | 'focus' | 'cockpit'
+  displayMode: 'hud', // 'hud' | 'focus' | 'cockpit' | 'minimal' | 'conversation' | 'companion'
   defaultTarget: 'AUTO', // 'AUTO' | 'LAPTOP' | 'PC' | 'MOBILE'
   lowResourceMode: false,
+  reducedMotion: false,
+  rendererPreference: 'auto', // 'auto' | 'robot-3d' | 'canvas-orb-2d'
   petEnabled: false,
+  petAlwaysOnTop: true,
+  petClickThrough: false,
+  petDockEdge: 'none', // 'none' | 'left' | 'right'
+  petX: null,
+  petY: null,
 };
 
 function sanitizeBrainUrl(rawUrl) {
@@ -73,14 +80,24 @@ function loadPrefs() {
     if (!fs.existsSync(p)) return { ...DEFAULT_PREFS };
     const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
     const theme = raw.theme === 'light' ? 'light' : 'dark';
-    const displayMode = ['hud', 'dock', 'focus', 'cockpit'].includes(raw.displayMode) ? raw.displayMode : 'hud';
+    const validModes = ['hud', 'focus', 'cockpit', 'minimal', 'conversation', 'companion'];
+    const displayMode = validModes.includes(raw.displayMode) ? raw.displayMode : 'hud';
     const defaultTarget = ['AUTO', 'LAPTOP', 'PC', 'MOBILE'].includes(raw.defaultTarget) ? raw.defaultTarget : 'AUTO';
+    const rendererPreference = ['auto', 'robot-3d', 'canvas-orb-2d'].includes(raw.rendererPreference) ? raw.rendererPreference : 'auto';
+    const petDockEdge = ['none', 'left', 'right'].includes(raw.petDockEdge) ? raw.petDockEdge : 'none';
     return {
       theme,
       displayMode,
       defaultTarget,
       lowResourceMode: Boolean(raw.lowResourceMode),
+      reducedMotion: Boolean(raw.reducedMotion),
+      rendererPreference,
       petEnabled: Boolean(raw.petEnabled),
+      petAlwaysOnTop: raw.petAlwaysOnTop !== false,
+      petClickThrough: Boolean(raw.petClickThrough),
+      petDockEdge,
+      petX: typeof raw.petX === 'number' ? raw.petX : null,
+      petY: typeof raw.petY === 'number' ? raw.petY : null,
     };
   } catch {
     return { ...DEFAULT_PREFS };
@@ -92,10 +109,17 @@ function savePrefs(partial) {
   const next = { ...cur };
   if (partial && typeof partial === 'object') {
     if (partial.theme === 'light' || partial.theme === 'dark') next.theme = partial.theme;
-    if (['hud', 'dock', 'focus', 'cockpit'].includes(partial.displayMode)) next.displayMode = partial.displayMode;
+    if (['hud', 'focus', 'cockpit', 'minimal', 'conversation', 'companion'].includes(partial.displayMode)) next.displayMode = partial.displayMode;
     if (['AUTO', 'LAPTOP', 'PC', 'MOBILE'].includes(partial.defaultTarget)) next.defaultTarget = partial.defaultTarget;
+    if (['auto', 'robot-3d', 'canvas-orb-2d'].includes(partial.rendererPreference)) next.rendererPreference = partial.rendererPreference;
+    if (['none', 'left', 'right'].includes(partial.petDockEdge)) next.petDockEdge = partial.petDockEdge;
     if (typeof partial.lowResourceMode === 'boolean') next.lowResourceMode = partial.lowResourceMode;
+    if (typeof partial.reducedMotion === 'boolean') next.reducedMotion = partial.reducedMotion;
     if (typeof partial.petEnabled === 'boolean') next.petEnabled = partial.petEnabled;
+    if (typeof partial.petAlwaysOnTop === 'boolean') next.petAlwaysOnTop = partial.petAlwaysOnTop;
+    if (typeof partial.petClickThrough === 'boolean') next.petClickThrough = partial.petClickThrough;
+    if (typeof partial.petX === 'number' && Number.isFinite(partial.petX)) next.petX = Math.round(partial.petX);
+    if (typeof partial.petY === 'number' && Number.isFinite(partial.petY)) next.petY = Math.round(partial.petY);
   }
   const p = getPrefsPath();
   fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -212,19 +236,43 @@ function sendPetState(payload) {
   }
 }
 
+function clampPetPosition(x, y, winW, winH, dockEdge) {
+  const primary = screen.getPrimaryDisplay().workArea;
+  const displays = screen.getAllDisplays().map((d) => d.workArea);
+  let target = primary;
+  if (typeof x === 'number' && typeof y === 'number') {
+    const match = displays.find((b) => x >= b.x - 40 && x <= b.x + b.width + 40 && y >= b.y - 40 && y <= b.y + b.height + 40);
+    if (match) target = match;
+  }
+  let outX = typeof x === 'number' ? x : target.x + target.width - winW - 24;
+  let outY = typeof y === 'number' ? y : target.y + target.height - winH - 24;
+  if (dockEdge === 'left') outX = target.x + 8;
+  else if (dockEdge === 'right') outX = target.x + target.width - winW - 8;
+  outX = Math.max(target.x, Math.min(outX, target.x + target.width - winW));
+  outY = Math.max(target.y, Math.min(outY, target.y + target.height - winH));
+  return { x: Math.round(outX), y: Math.round(outY) };
+}
+
 function createPetWindow() {
   if (petWindow && !petWindow.isDestroyed()) {
     petWindow.show();
     return;
   }
+  const prefs = loadPrefs();
+  const winW = 228;
+  const winH = 252;
+  const pos = clampPetPosition(prefs.petX, prefs.petY, winW, winH, prefs.petDockEdge);
   petWindow = new BrowserWindow({
-    width: 196,
-    height: 186,
+    width: winW,
+    height: winH,
+    x: pos.x,
+    y: pos.y,
     frame: false,
     transparent: true,
-    alwaysOnTop: true,
+    alwaysOnTop: prefs.petAlwaysOnTop !== false,
     resizable: false,
     skipTaskbar: true,
+    focusable: true,
     webPreferences: {
       preload: path.join(__dirname, 'hudPreload.cjs'),
       contextIsolation: true,
@@ -233,8 +281,16 @@ function createPetWindow() {
       spellcheck: false,
     },
   });
+  if (prefs.petClickThrough) {
+    petWindow.setIgnoreMouseEvents(true, { forward: true });
+  }
   lockDownNavigation(petWindow);
   petWindow.loadFile(path.join(__dirname, 'hud.html'));
+  petWindow.on('moved', () => {
+    if (!petWindow || petWindow.isDestroyed()) return;
+    const [bx, by] = petWindow.getPosition();
+    savePrefs({ petX: bx, petY: by });
+  });
   petWindow.on('closed', () => {
     petWindow = null;
   });
@@ -332,7 +388,24 @@ ipcMain.handle('jarvis:pet:state', (_event, payload) => {
       state: String(payload.state || 'idle').slice(0, 24),
       mode: String(payload.mode || 'HUD').slice(0, 16),
       caption: String(payload.caption || '').slice(0, 140),
+      progressPct: Math.max(0, Math.min(100, Number(payload.progressPct || 0))),
     });
+  }
+  return { ok: true };
+});
+
+ipcMain.handle('jarvis:pet:options', (_event, opts) => {
+  if (!petWindow || petWindow.isDestroyed() || !opts || typeof opts !== 'object') {
+    return { ok: true };
+  }
+  if (typeof opts.alwaysOnTop === 'boolean') petWindow.setAlwaysOnTop(opts.alwaysOnTop);
+  if (typeof opts.clickThrough === 'boolean') petWindow.setIgnoreMouseEvents(opts.clickThrough, { forward: true });
+  if (['none', 'left', 'right'].includes(opts.dockEdge) && opts.dockEdge !== 'none') {
+    const [bx, by] = petWindow.getPosition();
+    const [bw, bh] = petWindow.getSize();
+    const p = clampPetPosition(bx, by, bw, bh, opts.dockEdge);
+    petWindow.setPosition(p.x, p.y);
+    savePrefs({ petX: p.x, petY: p.y, petDockEdge: opts.dockEdge });
   }
   return { ok: true };
 });
@@ -599,6 +672,19 @@ ipcMain.on('jarvis-hud:open-main', () => {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
+  }
+});
+
+ipcMain.on('jarvis-hud:hide', () => {
+  closePetWindow();
+  savePrefs({ petEnabled: false });
+});
+
+ipcMain.on('jarvis-hud:command', (_event, text) => {
+  const clean = String(text || '').trim().slice(0, 300);
+  if (!clean) return;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('jarvis:pet-command', { text: clean });
   }
 });
 

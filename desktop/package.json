@@ -1,6 +1,6 @@
 {
   "name": "jarvis-desktop",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "private": true,
   "description": "Reconstructed J.A.R.V.I.S 08 Desktop App (React + TypeScript + Vite + Electron) connected to JARVIS Core API",
   "main": "electron/main.cjs",
@@ -12,11 +12,13 @@
   },
   "dependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^45.8.3",
     "typescript": "^5.7.3",

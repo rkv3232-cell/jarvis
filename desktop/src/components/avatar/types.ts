@@ -1,14 +1,17 @@
 /**
- * Extensible AvatarRenderer contract prepared for Phase 06B-4 original procedural 3D robot.
+ * Extensible AvatarRenderer contract for J.A.R.V.I.S 08 (v0.7.0).
  *
  * Guarantees:
- * - Zero third-party robot models or copyrighted characters bundled.
- * - Lightweight 2D Canvas J.A.R.V.I.S 08 Orb remains the default low-resource fallback.
- * - All 11 runtime states map deterministically across any renderer implementation.
+ * - Zero third-party downloaded robot models or copyrighted characters.
+ * - Supports Original Procedural 3D Robot (lazy-loaded WebGL), 2D Canvas Orb fallback,
+ *   and Automatic performance selection.
+ * - All 14 runtime states map deterministically across every renderer.
  */
 
 export type AvatarState =
+  | 'boot'
   | 'idle'
+  | 'attention'
   | 'listening'
   | 'thinking'
   | 'streaming'
@@ -18,17 +21,36 @@ export type AvatarState =
   | 'success'
   | 'error'
   | 'offline'
-  | 'sleeping';
+  | 'sleeping'
+  | 'cancelled';
 
-export type AvatarRendererId = 'canvas-orb-2d' | 'procedural-3d';
+export type AvatarRendererId = 'robot-3d' | 'canvas-orb-2d';
+export type AvatarRendererPreference = 'auto' | 'robot-3d' | 'canvas-orb-2d';
 
 export interface AvatarRendererProps {
   state: AvatarState;
   caption: string;
   lowResourceMode: boolean;
+  reducedMotion?: boolean;
   windowHidden: boolean;
+  windowFocused?: boolean;
   theme: 'dark' | 'light';
+  /** Normalized 0..1 genuine audio amplitude (0 when no audio is actually playing). */
+  audioLevel?: number;
+  /** True only when an authorized microphone capture session is actually active. */
+  micActive?: boolean;
+  /** Optional active task progress hint (0..100) for core illumination. */
+  taskProgressPct?: number;
+  /** Monotonic counter incremented when user explicitly double-clicks or requests a wave. */
+  greetNonce?: number;
+  /** Monotonic counter incremented to reset drag-to-rotate camera/pose. */
+  resetPoseNonce?: number;
+  /** True when user clicks robot to focus command input. */
   onInteract?: () => void;
+  /** Callback fired if WebGL initialization fails or context is lost so host falls back. */
+  onWebGLFallback?: (reason: string) => void;
+  /** Optional FPS telemetry callback (throttled ~1x/sec for diagnostics). */
+  onFpsSample?: (fps: number) => void;
 }
 
 export interface AvatarRendererDescriptor {
@@ -41,23 +63,25 @@ export interface AvatarRendererDescriptor {
 
 export const AVATAR_RENDERERS: readonly AvatarRendererDescriptor[] = [
   {
+    id: 'robot-3d',
+    label: 'J.A.R.V.I.S 08 Original 3D Robot',
+    available: true,
+    requiresWebGL: true,
+    statusNote: 'Original articulated procedural Three.js WebGL geometry (zero external assets).',
+  },
+  {
     id: 'canvas-orb-2d',
     label: 'J.A.R.V.I.S 08 Canvas Orb (2D)',
     available: true,
     requiresWebGL: false,
-    statusNote: 'Active low-resource default renderer.',
-  },
-  {
-    id: 'procedural-3d',
-    label: 'Original Procedural 3D Robot (Phase 06B-4)',
-    available: false,
-    requiresWebGL: true,
-    statusNote: 'Interface ready — original procedural geometry reserved for Phase 06B-4 (falls back to 2D Orb).',
+    statusNote: 'Ultra-lightweight 2D fallback renderer (zero WebGL overhead).',
   },
 ] as const;
 
 export const AVATAR_STATE_LABELS: Record<AvatarState, string> = {
+  boot: 'INITIALIZING',
   idle: 'STANDBY',
+  attention: 'ATTENTION',
   listening: 'LISTENING',
   thinking: 'THINKING',
   streaming: 'STREAMING',
@@ -65,7 +89,25 @@ export const AVATAR_STATE_LABELS: Record<AvatarState, string> = {
   executing: 'EXECUTING',
   waiting_approval: 'AWAITING APPROVAL',
   success: 'VERIFIED OK',
-  error: 'ATTENTION',
-  offline: 'OFFLINE',
+  error: 'ATTENTION • CHECK',
+  offline: 'BACKEND OFFLINE',
   sleeping: 'SLEEPING',
+  cancelled: 'CANCELLED',
+};
+
+export const AVATAR_STATE_PRIORITY: Record<AvatarState, number> = {
+  sleeping: 1,
+  idle: 2,
+  boot: 3,
+  attention: 4,
+  listening: 5,
+  thinking: 6,
+  streaming: 7,
+  speaking: 7,
+  executing: 8,
+  waiting_approval: 9,
+  cancelled: 10,
+  success: 10,
+  error: 11,
+  offline: 12,
 };

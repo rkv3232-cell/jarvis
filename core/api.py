@@ -65,7 +65,7 @@ from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.provider_registry import ProviderRegistry
 
-CORE_VERSION = "0.6.2"
+CORE_VERSION = "0.7.0"
 
 
 class ReminderCreateBody(BaseModel):

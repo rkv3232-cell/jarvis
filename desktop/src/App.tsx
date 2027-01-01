@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AvatarHost } from './components/avatar/AvatarHost';
 import type { AvatarState } from './components/avatar/types';
+import { chooseAvatarRenderer, detectWebGLSupport } from './components/avatar/AvatarPerformanceManager';
 import { ChatPanel } from './components/panels/ChatPanel';
 import { TasksPanel } from './components/panels/TasksPanel';
 import { MemorySkillsPanel } from './components/panels/MemorySkillsPanel';
@@ -24,7 +25,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.6.2',
+  desktopVersion: '0.7.0',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -41,7 +42,12 @@ const DEFAULT_PREFS: DesktopPrefs = {
   displayMode: 'hud',
   defaultTarget: 'AUTO',
   lowResourceMode: false,
+  reducedMotion: false,
+  rendererPreference: 'auto',
   petEnabled: false,
+  petAlwaysOnTop: true,
+  petClickThrough: false,
+  petDockEdge: 'none',
 };
 
 export default function App() {
@@ -51,6 +57,13 @@ export default function App() {
   const [orbState, setOrbState] = useState<OrbState>('idle');
   const [caption, setCaption] = useState('Standing by, Sir. Backend check ho raha hai...');
   const [windowHidden, setWindowHidden] = useState(false);
+  const [windowFocused, setWindowFocused] = useState(true);
+  const [fps, setFps] = useState<number>(0);
+  const [webglFallbackReason, setWebglFallbackReason] = useState<string | null>(null);
+  const [greetNonce, setGreetNonce] = useState(0);
+  const [resetPoseNonce, setResetPoseNonce] = useState(0);
+  const [cancelFlash, setCancelFlash] = useState(false);
+  const [bootDone, setBootDone] = useState(false);
 
   const [connected, setConnected] = useState(false);
   const [backendVersion, setBackendVersion] = useState<string | null>(null);
@@ -82,6 +95,17 @@ export default function App() {
   const updatePrefs = useCallback(async (partial: Partial<DesktopPrefs>) => {
     const next = await jarvisClient.savePrefs(partial);
     setPrefs(next);
+    if (
+      partial.petAlwaysOnTop !== undefined ||
+      partial.petClickThrough !== undefined ||
+      partial.petDockEdge !== undefined
+    ) {
+      await jarvisClient.setPetOptions({
+        alwaysOnTop: next.petAlwaysOnTop,
+        clickThrough: next.petClickThrough,
+        dockEdge: next.petDockEdge,
+      });
+    }
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -143,13 +167,37 @@ export default function App() {
   }, [prefs.theme]);
 
   useEffect(() => {
-    void jarvisClient.setPetState(orbState, prefs.displayMode.toUpperCase(), caption);
-  }, [orbState, prefs.displayMode, caption]);
+    const t = setTimeout(() => setBootDone(true), 1500);
+    const onFocus = () => setWindowFocused(true);
+    const onBlur = () => setWindowFocused(false);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    void jarvisClient.setPetState(
+      !connected ? 'offline' : orbState,
+      prefs.displayMode.toUpperCase(),
+      caption,
+      tasks.some((t) => t.state === 'running') ? 55 : 0,
+    );
+  }, [connected, orbState, prefs.displayMode, caption, tasks]);
 
   useEffect(() => {
     const unsubVis = window.jarvisApi?.onVisibilityChange?.((hidden) => setWindowHidden(hidden));
     const unsubStop = window.jarvisApi?.onEmergencyStopRequested?.(() => {
       void handleEmergencyStop();
+    });
+    const unsubPetCmd = window.jarvisApi?.onPetCommand?.((txt) => {
+      if (txt.trim()) {
+        setActiveTab('chat');
+        void handleSendChat(txt.trim());
+      }
     });
     const unsubWsStatus = window.jarvisApi?.onWsStatus?.((st) => {
       setWsStatus(st);
@@ -244,6 +292,7 @@ export default function App() {
     return () => {
       unsubVis?.();
       unsubStop?.();
+      unsubPetCmd?.();
       unsubWsStatus?.();
       unsubTaskEv?.();
       unsubStream?.();
@@ -394,21 +443,38 @@ export default function App() {
     }
   };
 
+  const webglProbe = useRef(detectWebGLSupport());
+  const rendererChoice = chooseAvatarRenderer({
+    preference: prefs.rendererPreference,
+    lowResourceMode: prefs.lowResourceMode,
+    webglSupported: webglProbe.current.supported,
+    webglFailed: Boolean(webglFallbackReason),
+    softwareRenderer: webglProbe.current.softwareRenderer,
+  });
+
   const effectiveAvatarState: AvatarState = !connected
     ? 'offline'
     : windowHidden
       ? 'sleeping'
-      : sending && streamStatus
-        ? 'streaming'
-        : tasks.some((t) => t.state === 'awaiting_approval')
-          ? 'waiting_approval'
-          : orbState;
+      : cancelFlash
+        ? 'cancelled'
+        : sending && streamStatus
+          ? 'streaming'
+          : tasks.some((t) => t.state === 'awaiting_approval')
+            ? 'waiting_approval'
+            : tasks.some((t) => t.state === 'running')
+              ? 'executing'
+              : !bootDone && orbState === 'idle'
+                ? 'boot'
+                : orbState;
 
   const handleStopStream = async () => {
     const sid = activeStreamIdRef.current;
     if (sid && window.jarvisApi?.stopChatStream) {
       await window.jarvisApi.stopChatStream(sid);
     }
+    setCancelFlash(true);
+    setTimeout(() => setCancelFlash(false), 1200);
   };
 
   const handleRunQuickCommand = async (text: string, label: string) => {
@@ -461,14 +527,17 @@ export default function App() {
 
           <select
             aria-label="Layout mode"
+            data-testid="layout-mode-select"
             className="select-sm"
             value={prefs.displayMode}
             onChange={(e) => void updatePrefs({ displayMode: e.target.value as DisplayMode })}
           >
             <option value="hud">HUD</option>
-            <option value="dock">Dock</option>
             <option value="focus">Focus</option>
             <option value="cockpit">Cockpit</option>
+            <option value="minimal">Minimal</option>
+            <option value="conversation">Conversation</option>
+            <option value="companion">Companion</option>
           </select>
 
           <button
@@ -530,21 +599,43 @@ export default function App() {
 
         <main className="center-stage">
           <AvatarHost
+            rendererPreference={prefs.rendererPreference}
             state={effectiveAvatarState}
             caption={caption}
             lowResourceMode={prefs.lowResourceMode}
+            reducedMotion={Boolean(prefs.reducedMotion)}
             windowHidden={windowHidden}
+            windowFocused={windowFocused}
             theme={prefs.theme}
+            audioLevel={0}
+            micActive={false}
+            taskProgressPct={tasks.some((t) => t.state === 'running') ? 55 : 0}
+            greetNonce={greetNonce}
+            resetPoseNonce={resetPoseNonce}
+            onWebGLFallback={(reason) => setWebglFallbackReason(reason)}
+            onFpsSample={setFps}
             onInteract={() => {
               if (!connected) void refreshAll();
               else if (prefs.displayMode === 'focus') void updatePrefs({ displayMode: 'hud' });
-              else setActiveTab('chat');
+              else {
+                setActiveTab('chat');
+                setTimeout(() => {
+                  const el = document.querySelector('[data-testid="chat-input"]') as HTMLTextAreaElement | null;
+                  el?.focus();
+                }, 40);
+              }
             }}
           />
           <div className="telemetry-strip">
+            <span className="pill mono" data-testid="renderer-badge">
+              {rendererChoice.renderer === 'robot-3d' ? '3D Robot' : '2D Orb'}
+            </span>
             <span className="pill mono">Target: {prefs.defaultTarget}</span>
             <span className="pill mono">Mode: {prefs.displayMode.toUpperCase()}</span>
             <span className="pill mono">Camera: {meta.privacy.privateCamera}</span>
+            {fps > 0 && rendererChoice.renderer === 'robot-3d' && (
+              <span className="pill mono" data-testid="fps-badge">{fps} FPS</span>
+            )}
             {skillsResp && (
               <span className="pill mono">
                 Skills: {skillsResp.full_capability_ready_count}/{skillsResp.total} Full
@@ -612,10 +703,15 @@ export default function App() {
               backendVersion={backendVersion}
               connected={connected}
               devices={devices}
+              activeRendererLabel={rendererChoice.renderer === 'robot-3d' ? 'Original 3D Robot (Three.js)' : '2D Canvas Orb (Fallback)'}
+              fps={fps}
+              webglFallbackReason={webglFallbackReason}
               onUpdatePrefs={updatePrefs}
               onTogglePet={handleTogglePet}
               onReconnect={refreshAll}
               onEmergencyStop={handleEmergencyStop}
+              onResetPose={() => setResetPoseNonce((n) => n + 1)}
+              onGreetRobot={() => setGreetNonce((n) => n + 1)}
             />
           )}
         </aside>

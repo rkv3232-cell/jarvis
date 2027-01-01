@@ -8,15 +8,21 @@ export type OrbState =
   | 'error';
 
 export type TargetDevice = 'AUTO' | 'LAPTOP' | 'PC' | 'MOBILE';
-export type DisplayMode = 'hud' | 'dock' | 'focus' | 'cockpit';
+export type DisplayMode = 'hud' | 'focus' | 'cockpit' | 'minimal' | 'conversation' | 'companion';
 export type ActiveTab = 'chat' | 'tasks' | 'memory' | 'skills' | 'settings';
+export type RendererPreference = 'auto' | 'robot-3d' | 'canvas-orb-2d';
 
 export interface DesktopPrefs {
   theme: 'dark' | 'light';
   displayMode: DisplayMode;
   defaultTarget: TargetDevice;
   lowResourceMode: boolean;
+  reducedMotion: boolean;
+  rendererPreference: RendererPreference;
   petEnabled: boolean;
+  petAlwaysOnTop?: boolean;
+  petClickThrough?: boolean;
+  petDockEdge?: 'none' | 'left' | 'right';
 }
 
 export interface DesktopMeta {
@@ -205,7 +211,9 @@ export interface JarvisApiBridge {
   loadPrefs: () => Promise<DesktopPrefs>;
   savePrefs: (partial: Partial<DesktopPrefs>) => Promise<DesktopPrefs>;
   togglePet: (show: boolean) => Promise<{ ok: boolean; open: boolean }>;
-  setPetState: (state: { state: OrbState; mode: string; caption?: string }) => Promise<{ ok: boolean }>;
+  setPetState: (state: { state: string; mode: string; caption?: string; progressPct?: number }) => Promise<{ ok: boolean }>;
+  setPetOptions?: (opts: { alwaysOnTop?: boolean; clickThrough?: boolean; dockEdge?: 'none' | 'left' | 'right' }) => Promise<{ ok: boolean }>;
+  onPetCommand?: (cb: (text: string) => void) => () => void;
   pickDocument: () => Promise<{
     ok: boolean;
     cancelled?: boolean;

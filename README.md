@@ -1,7 +1,7 @@
 # J.A.R.V.I.S. — PC-First Personal AI Assistant (`rkv3232-cell/jarvis`)
 
 > **Primary Spec:** [docs/JARVIS_PC_FIRST_PRD.md](docs/JARVIS_PC_FIRST_PRD.md) (v1.0)  
-> **Current Version:** **`v0.6.2`** (Desktop + Core, **Electron `45.8.3`**) — `npm audit`: **`0`** vulnerabilities (was `47`), sanitized Gemini diagnosis (`INVALID_CREDENTIALS`), full-stack Unicode SSE streaming (`218.78 / 804.57 ms`, `24.95 ms` cancel), genuine `RUNNING`-task Emergency Stop, Offline PC zero local markers, Desktop UX upgrades (provider pill, Copy/Retry, Rename, auto-scroll preservation), and extensible `AvatarRenderer` interface (`11/11` states ready for Phase 06B-4). **`69/69` pytest PASS** + **`18/18` Electron `45.8.3` E2E PASS** (`370.89 MB` RSS, `913.74 ms` warm startup). Live Cloud AI `LIVE_API` honestly **`BLOCKED`** until a valid free-tier key is configured.  
+> **Current Version:** **`v0.7.0`** (Desktop + Core, **Electron `45.8.3` + Three.js `0.188.0`**) — Original articulated procedural 3D **J.A.R.V.I.S 08** robot (**`97` meshes, `77` geometries**, lazy-loaded `152.03 kB` gz, zero external assets), 14-state animation engine, 6 desktop layouts, upgraded mini-robot companion, automatic 2D Canvas Orb fallback, **`npm audit`: `0`**, **`69/69` pytest PASS**, **`13/13` Electron 3D E2E PASS** (`889.64 ms` cold start, `447.28 MB` 3D RSS). Live Cloud AI `LIVE_API` honestly **`BLOCKED`** until a valid free-tier key is configured.  
 > **Model Rule:** **Cloud-first** — NO local LLM, vision, OCR, embedding, or voice models in v1.0. Paid usage disabled by default.
 
 ## Quick Launch

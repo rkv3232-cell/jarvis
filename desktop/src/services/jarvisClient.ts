@@ -9,7 +9,6 @@ import type {
   DocumentQAResult,
   HealthInfo,
   MemorySearchItem,
-  OrbState,
   ProviderCapItem,
   ReadyInfo,
   SkillsResponse,
@@ -25,7 +24,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.6.2',
+  desktopVersion: '0.7.0',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -42,7 +41,12 @@ const DEFAULT_PREFS: DesktopPrefs = {
   displayMode: 'hud',
   defaultTarget: 'AUTO',
   lowResourceMode: false,
+  reducedMotion: false,
+  rendererPreference: 'auto',
   petEnabled: false,
+  petAlwaysOnTop: true,
+  petClickThrough: false,
+  petDockEdge: 'none',
 };
 
 async function callApi<T = Record<string, unknown>>(
@@ -136,8 +140,13 @@ export const jarvisClient = {
     return Promise.resolve({ ok: false, open: false });
   },
 
-  setPetState(state: OrbState, mode: string, caption?: string) {
-    if (window.jarvisApi?.isElectron) return window.jarvisApi.setPetState({ state, mode, caption });
+  setPetState(state: string, mode: string, caption?: string, progressPct?: number) {
+    if (window.jarvisApi?.isElectron) return window.jarvisApi.setPetState({ state, mode, caption, progressPct });
+    return Promise.resolve({ ok: false });
+  },
+
+  setPetOptions(opts: { alwaysOnTop?: boolean; clickThrough?: boolean; dockEdge?: 'none' | 'left' | 'right' }) {
+    if (window.jarvisApi?.setPetOptions) return window.jarvisApi.setPetOptions(opts);
     return Promise.resolve({ ok: false });
   },
 

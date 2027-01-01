@@ -10,6 +10,13 @@ contextBridge.exposeInMainWorld('jarvisApi', {
   savePrefs: (partial) => ipcRenderer.invoke('jarvis:prefs:save', partial),
   togglePet: (show) => ipcRenderer.invoke('jarvis:pet:toggle', Boolean(show)),
   setPetState: (state) => ipcRenderer.invoke('jarvis:pet:state', state),
+  setPetOptions: (opts) => ipcRenderer.invoke('jarvis:pet:options', opts),
+  onPetCommand: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_e, data) => cb(String((data && data.text) || ''));
+    ipcRenderer.on('jarvis:pet-command', handler);
+    return () => ipcRenderer.removeListener('jarvis:pet-command', handler);
+  },
   pickDocument: () => ipcRenderer.invoke('jarvis:doc:pick'),
   emergencyStop: () => ipcRenderer.invoke('jarvis:emergency-stop'),
   startChatStream: (payload) => ipcRenderer.invoke('jarvis:chat-stream-start', payload),

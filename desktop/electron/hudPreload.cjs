@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('jarvisHud', {
     return () => ipcRenderer.removeListener('jarvis-hud:state', handler);
   },
   openMain: () => ipcRenderer.send('jarvis-hud:open-main'),
+  hidePet: () => ipcRenderer.send('jarvis-hud:hide'),
+  sendCommand: (text) => ipcRenderer.send('jarvis-hud:command', String(text || '').slice(0, 300)),
   toggleMute: (muted) => ipcRenderer.send('jarvis-hud:toggle-mute', Boolean(muted)),
   emergencyStop: () => ipcRenderer.send('jarvis-hud:emergency-stop'),
 });

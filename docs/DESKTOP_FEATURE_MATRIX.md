@@ -1,18 +1,17 @@
-# J.A.R.V.I.S 08 Desktop Feature Matrix (v0.6.2)
+# J.A.R.V.I.S 08 Desktop Feature Matrix (`v0.7.0`)
 
-| Feature | Status | Backend Route / Mechanism | Notes |
+| Feature | Status | Mechanism | Notes |
 | :--- | :---: | :--- | :--- |
-| Electron `45.8.3` Security Hardening | **Working** | `contextIsolation`, `sandbox: true`, `nodeIntegration: false` | `npm audit` **`47 → 0`** vulnerabilities |
-| Genuine Progressive SSE Streaming | **Working** | `POST /api/chat/stream` → `main.cjs` → `ChatPanel` | Proven in Electron `45.8.3` (`218.78 ms` first visible vs `804.57 ms` total; `24.95 ms` cancel) |
-| Real-Time `WS /ws/tasks` Push | **Working** | RFC 6455 Node client in `main.cjs` | Bearer header, bounded backoff, dedup, snapshot sync |
-| Provider Availability & Last OK Time | **Working** | `ChatPanel` pill (`Cloud Ready: X/Y`) + `Last OK:` | Accurate distinction between Local/Cloud/Document/Error |
-| Copy Response & Retry Last | **Working** | `ChatPanel` inline buttons | Clipboard copy + safe conversational retry |
-| Conversation Rename | **Working** | `POST /api/conversations/{id}/rename` | Actor-scoped SQLite persist, allowlisted IPC |
-| Auto-Scroll + Manual Preservation | **Working** | `ChatPanel` scroll threshold (`80 px`) | Preserves manual reading position |
-| Attachment Processing Progress | **Working** | `ChatPanel` `doc-processing-indicator` | Real file bytes (`7` formats) |
-| Extensible `AvatarRenderer` Interface | **Ready** | `desktop/src/components/avatar/` | `11/11` states synchronized; `2D Canvas Orb` active, `3D` slot reserved for Phase 06B-4 |
-| Emergency Stop (`RUNNING` Worker) | **Working** | `app.state.active_workers` + `POST /api/tasks/{id}/cancel` | Halts synthetic worker ticks immediately, survives restart |
-| Offline PC Guard | **Working** | `target=PC` | Zero local executor call, zero sandbox marker creation |
+| Original Procedural 3D Robot (`J.A.R.V.I.S 08`) | **Working** | `three@0.188.0`, `Robot3DRenderer.tsx` | **`97` meshes / `77` geometries**, lazy-loaded (`152.03 kB` gz), grounded feet (`y=0`) |
+| 14-State Animation Engine | **Working** | `RobotAnimationController.ts` + `AvatarStateController.ts` | Boot wave, breathing, blinking, cursor eye tracking, priority preemption |
+| Renderer Switching + Fallback | **Working** | `AvatarHost.tsx` | `auto` / `robot-3d` / `canvas-orb-2d` + ErrorBoundary + WebGL context-loss fallback |
+| Low-Resource 2D Canvas Orb | **Working** | `CanvasOrbRenderer.tsx` + `VoiceCoreVisualizer.tsx` | Fixed `ResizeObserver` redraw + single caption pill |
+| 6 Professional Layouts | **Working** | `styles.css` | `hud`, `focus`, `cockpit`, `minimal`, `conversation`, `companion` + narrow responsive |
+| Floating Mini-Robot Companion | **Working** | `electron/hud.html` + `main.cjs` | Zero duplicate WebGL, quick command bar, bounds clamp, click-through recovery, edge dock |
+| Dark Graphite & Soft Light Themes | **Working** | Electron `userData` JSON | Studio 3-point lighting adapts per theme |
+| Real Backend Sync (`WS` + `SSE`) | **Working** | `main.cjs` + `App.tsx` | `ONLINE`, `WS: CONNECTED`, `executing`, `waiting_approval`, `success` (verifier-only), `offline` |
 | Safe Win32 UIA QA Editor | **Working** | `TasksPanel` → `windows_uia.py` | Independently verified (`windows_uia_controller`) |
-| Live Cloud AI Generation | **Blocked** | `providers/` ready | `GROQ`/`OPENROUTER` missing; `GEMINI` `INVALID_CREDENTIALS` (`HTTP 400 API_KEY_INVALID`) |
-| Private Camera / Voice Cloning | **Disabled / On Hold** | Policy locked | Zero local AI/OCR/voice models |
+| `npm audit` Security | **Clean** | Electron `45.8.3` + `three@0.188.0` | **`0` vulnerabilities** |
+| Live Cloud AI Generation | **Blocked** | `providers/` ready | `GROQ`/`OPENROUTER` missing; `GEMINI` `INVALID_CREDENTIALS` |
+| Live Voice / Mic Amplitude | **On Hold / Unavailable** | `micActive=false`, `audioLevel=0` | Never fakes speaking animation |
+| Private Camera | **OFF** | Policy locked | Zero camera capture or face tracking |

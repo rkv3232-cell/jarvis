@@ -1,28 +1,15 @@
-# J.A.R.V.I.S 08 — Extensible Avatar Architecture (Prepared for Phase 06B-4)
+# J.A.R.V.I.S 08 — Modular 3D Avatar Architecture (`v0.7.0`)
 
-> Phase 06B-2 confirmed `0` recoverable `.glb/.gltf/.fbx/.obj` 3D robot meshes in approved backups (`docs/AVATAR_RECOVERY.md`). Phase 06B-3 establishes the clean `AvatarRenderer` contract so Phase 06B-4 can plug in an **original procedural 3D robot** without touching chat, orchestration, or Electron security boundaries.
+## Evaluation: Vanilla `three@0.188.0` vs React Three Fiber
+- **Chosen:** **`three@0.188.0`** + `@types/three@0.188.0` (**0 runtime dependencies**, zero React 19 peer friction, **`npm audit`: `0` vulnerabilities**).
+- **Code-split lazy chunk:** `Robot3DRenderer-*.js` = `594.77 kB` (`152.03 kB` gzip) loaded strictly on demand via `React.lazy` inside `AvatarHost.tsx`. 2D Orb startup (`index-*.js`, `86.29 kB` gzip) pays **zero** Three.js bundle cost.
 
-## File Layout (`desktop/src/components/avatar/`)
-- `types.ts` — `AvatarState`, `AvatarRendererId`, `AvatarRendererProps`, `AvatarRendererDescriptor`, `AVATAR_RENDERERS`, `AVATAR_STATE_LABELS`.
-- `CanvasOrbRenderer.tsx` — Lightweight 2D HTML5 Canvas J.A.R.V.I.S 08 Vector Orb wrapper (default low-resource fallback; zero WebGL overhead).
-- `AvatarHost.tsx` — Renderer selector that automatically falls back to `canvas-orb-2d` when `procedural-3d` is unavailable or `lowResourceMode === true`.
-
-## Synchronized Runtime States (11/11)
-| State | Trigger Condition | 2D Orb Mapping |
-| :--- | :--- | :--- |
-| `idle` | Connected, waiting for input | `idle` (`STANDBY`) |
-| `listening` | Voice/input capture active | `listening` |
-| `thinking` | Request submitted / planning | `thinking` |
-| `streaming` | Live SSE chunk delivery in progress | `speaking` (`STREAMING`) |
-| `speaking` | TTS / audio output active | `speaking` |
-| `executing` | Native / UIA / remote action executing | `executing` |
-| `waiting_approval` | Any task in `awaiting_approval` | `thinking` (`AWAITING APPROVAL`) |
-| `success` | Independently verified success | `success` (`VERIFIED OK`) |
-| `error` | Error / failed / stopped state | `error` (`ATTENTION`) |
-| `offline` | Backend disconnected / unreachable | `error` (`OFFLINE`) |
-| `sleeping` | Window minimized / hidden | `idle` (animation paused) |
-
-## Phase 06B-4 Guardrails
-- Original procedural geometry ONLY — zero third-party downloaded meshes, zero copyrighted characters.
-- Lazy-loaded WebGL/Three component behind a toggle; Low-Resource Mode always stays on `canvas-orb-2d`.
-- Keep `contextIsolation: true`, `sandbox: true`, zero camera capture, zero GPU spikes when hidden.
+## Module Layout (`desktop/src/components/avatar/`)
+- `types.ts` — 14-state `AvatarState` enum, priority map, `AvatarRendererPreference` (`auto | robot-3d | canvas-orb-2d`).
+- `AvatarStateController.ts` — priority-aware state controller with transient holds (boot/cancelled/attention) and stale-state reset on reconnect.
+- `AvatarPerformanceManager.ts` — WebGL + software rasterizer probe, `auto` selector, and laptop FPS throttling (`30` idle / `60` active / `10` unfocused / `6` sleeping / `0` hidden or low-resource).
+- `AvatarHost.tsx` — single entry point with `React.lazy`, `Suspense`, and `AvatarErrorBoundary` falling back to `CanvasOrbRenderer` on any WebGL failure or context loss.
+- `CanvasOrbRenderer.tsx` — zero-WebGL lightweight 2D J.A.R.V.I.S 08 Vector Orb wrapper (fixed `ResizeObserver` redraw in Low-Resource Mode; single unified caption pill).
+- `Robot3DRenderer.tsx` — mounts `WebGLRenderer` (ACESFilmic tone mapping, DPR capped at `1.5`), drag-to-rotate, cursor eye tracking, Close-Up/Full View toggle, Reset Pose, keyboard focus, `webglcontextlost` fallback, and full disposal.
+- `robot/` procedural modules (**`97` meshes, `77` distinct geometries**, zero downloaded assets):
+  - `RobotMaterials.ts`, `RobotLighting.tsx`, `RobotEyes.ts`, `RobotFace.ts`, `RobotHead.ts`, `RobotCore.ts`, `RobotBody.ts`, `RobotHands.ts`, `RobotArms.ts`, `RobotLegs.ts`, `RobotModel.ts`, `RobotAnimationController.ts`.

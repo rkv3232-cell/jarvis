@@ -7,6 +7,7 @@ interface VoiceCoreVisualizerProps {
   lowResourceMode: boolean;
   windowHidden: boolean;
   theme: 'dark' | 'light';
+  hideCaption?: boolean;
   onCoreClick?: () => void;
 }
 
@@ -43,6 +44,7 @@ export const VoiceCoreVisualizer: React.FC<VoiceCoreVisualizerProps> = React.mem
   lowResourceMode,
   windowHidden,
   theme,
+  hideCaption = false,
   onCoreClick,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -67,6 +69,7 @@ export const VoiceCoreVisualizer: React.FC<VoiceCoreVisualizerProps> = React.mem
     let simClock = 0;
     let lastTime = performance.now();
 
+    let drawFn: ((now: number) => void) | null = null;
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
@@ -79,6 +82,10 @@ export const VoiceCoreVisualizer: React.FC<VoiceCoreVisualizerProps> = React.mem
       cx = width * 0.5;
       cy = height * 0.54;
       baseR = Math.max(72, Math.min(width * 0.25, height * 0.26, 148));
+      // Resize clears HTML5 canvas; redraw immediately when idle loop is paused!
+      if (drawFn && (stateRef.current.lowResourceMode || stateRef.current.windowHidden)) {
+        drawFn(performance.now());
+      }
     };
 
     resize();
@@ -285,6 +292,7 @@ export const VoiceCoreVisualizer: React.FC<VoiceCoreVisualizerProps> = React.mem
       }
     };
 
+    drawFn = drawFrame;
     drawFrame(performance.now());
 
     const onVis = () => {
@@ -317,12 +325,14 @@ export const VoiceCoreVisualizer: React.FC<VoiceCoreVisualizerProps> = React.mem
       >
         <canvas ref={canvasRef} className="orb-canvas" />
       </div>
-      <div className="orb-caption glass-pill" style={{ borderColor: pal.accent }}>
-        <span className="orb-state-tag" style={{ color: pal.accent }}>
-          {orbState.toUpperCase()} {lowResourceMode ? '• LOW-CPU' : ''}
-        </span>
-        <p className="orb-caption-text">{caption}</p>
-      </div>
+      {!hideCaption && (
+        <div className="orb-caption glass-pill" style={{ borderColor: pal.accent }}>
+          <span className="orb-state-tag" style={{ color: pal.accent }}>
+            {orbState.toUpperCase()} {lowResourceMode ? '• LOW-CPU' : ''}
+          </span>
+          <p className="orb-caption-text">{caption}</p>
+        </div>
+      )}
     </div>
   );
 });

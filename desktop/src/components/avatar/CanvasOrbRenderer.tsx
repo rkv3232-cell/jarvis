@@ -7,6 +7,8 @@ function mapAvatarToOrbState(state: AvatarState): OrbState {
   switch (state) {
     case 'listening':
       return 'listening';
+    case 'boot':
+    case 'attention':
     case 'thinking':
     case 'waiting_approval':
       return 'thinking';
@@ -19,6 +21,7 @@ function mapAvatarToOrbState(state: AvatarState): OrbState {
       return 'success';
     case 'error':
     case 'offline':
+    case 'cancelled':
       return 'error';
     case 'sleeping':
     case 'idle':
@@ -31,25 +34,25 @@ export const CanvasOrbRenderer: React.FC<AvatarRendererProps> = ({
   state,
   caption,
   lowResourceMode,
+  reducedMotion = false,
   windowHidden,
   theme,
   onInteract,
 }) => {
-  const effectiveLowResource = lowResourceMode || state === 'sleeping';
+  const effectiveLowResource = lowResourceMode || reducedMotion || state === 'sleeping';
   return (
     <div className="orb-container" data-avatar-renderer="canvas-orb-2d" data-avatar-state={state}>
-      <div className="orb-canvas-wrap">
-        <VoiceCoreVisualizer
-          orbState={mapAvatarToOrbState(state)}
-          caption={caption}
-          lowResourceMode={effectiveLowResource}
-          windowHidden={windowHidden}
-          theme={theme}
-          onCoreClick={onInteract}
-        />
-      </div>
+      <VoiceCoreVisualizer
+        orbState={mapAvatarToOrbState(state)}
+        caption={caption}
+        lowResourceMode={effectiveLowResource}
+        windowHidden={windowHidden}
+        theme={theme}
+        hideCaption
+        onCoreClick={onInteract}
+      />
       <div className="glass-pill">
-        <span className="orb-state-tag">{AVATAR_STATE_LABELS[state]}</span>
+        <span className={`orb-state-tag state-${state}`}>{AVATAR_STATE_LABELS[state]}{lowResourceMode ? ' • LOW-CPU' : ''}</span>
         <span className="orb-caption-text">{caption}</span>
       </div>
     </div>

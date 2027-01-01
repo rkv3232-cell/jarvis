@@ -471,7 +471,7 @@ def test_five_runtime_bound_skills_and_v03_endpoints(tmp_path: Path) -> None:
     headers = {"Authorization": f"Bearer {token}"}
 
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "0.6.2"
+        assert client.get("/api/version").json()["version"] == "0.7.0"
         sk = client.get("/api/skills", headers=headers).json()
         assert sk["handler_registered_count"] == 10
         assert sk["runtime_ready_count"] == 10  # research-brief supports RSS/Atom & approved URLs in v0.5.0
