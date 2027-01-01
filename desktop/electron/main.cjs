@@ -17,7 +17,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.9.0';
+const DESKTOP_VERSION = '1.0.0-rc1';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -41,6 +41,12 @@ const DEFAULT_PREFS = {
   privacyMode: 'local_only', // 'local_only' | 'cloud_chat' | 'private_session' (NEVER auto-enabled!)
   includeSafeHistory: false,
   manualModel: '',
+  voiceEnabled: false,
+  ttsOutputMode: 'short_summary',
+  ttsVoiceId: '',
+  ttsRate: 0,
+  ttsVolume: 0.85,
+  explicitAudioConsent: false,
   petEnabled: false,
   petAlwaysOnTop: true,
   petClickThrough: false,
@@ -100,6 +106,12 @@ function loadPrefs() {
       privacyMode,
       includeSafeHistory: Boolean(raw.includeSafeHistory),
       manualModel: typeof raw.manualModel === 'string' ? raw.manualModel.slice(0, 160) : '',
+      voiceEnabled: Boolean(raw.voiceEnabled),
+      ttsOutputMode: ['text_only', 'voice_commands_only', 'short_summary', 'speak_all'].includes(raw.ttsOutputMode) ? raw.ttsOutputMode : 'short_summary',
+      ttsVoiceId: typeof raw.ttsVoiceId === 'string' ? raw.ttsVoiceId.slice(0, 160) : '',
+      ttsRate: typeof raw.ttsRate === 'number' && Number.isFinite(raw.ttsRate) ? Math.max(-6, Math.min(6, Math.round(raw.ttsRate))) : 0,
+      ttsVolume: typeof raw.ttsVolume === 'number' && Number.isFinite(raw.ttsVolume) ? Math.max(0, Math.min(1, raw.ttsVolume)) : 0.85,
+      explicitAudioConsent: Boolean(raw.explicitAudioConsent),
       petEnabled: Boolean(raw.petEnabled),
       petAlwaysOnTop: raw.petAlwaysOnTop !== false,
       petClickThrough: Boolean(raw.petClickThrough),
@@ -123,6 +135,12 @@ function savePrefs(partial) {
     if (['local_only', 'cloud_chat', 'private_session'].includes(partial.privacyMode)) next.privacyMode = partial.privacyMode;
     if (typeof partial.includeSafeHistory === 'boolean') next.includeSafeHistory = partial.includeSafeHistory;
     if (typeof partial.manualModel === 'string') next.manualModel = partial.manualModel.slice(0, 160);
+    if (typeof partial.voiceEnabled === 'boolean') next.voiceEnabled = partial.voiceEnabled;
+    if (['text_only', 'voice_commands_only', 'short_summary', 'speak_all'].includes(partial.ttsOutputMode)) next.ttsOutputMode = partial.ttsOutputMode;
+    if (typeof partial.ttsVoiceId === 'string') next.ttsVoiceId = partial.ttsVoiceId.slice(0, 160);
+    if (typeof partial.ttsRate === 'number' && Number.isFinite(partial.ttsRate)) next.ttsRate = Math.max(-6, Math.min(6, Math.round(partial.ttsRate)));
+    if (typeof partial.ttsVolume === 'number' && Number.isFinite(partial.ttsVolume)) next.ttsVolume = Math.max(0, Math.min(1, partial.ttsVolume));
+    if (typeof partial.explicitAudioConsent === 'boolean') next.explicitAudioConsent = partial.explicitAudioConsent;
     if (['none', 'left', 'right'].includes(partial.petDockEdge)) next.petDockEdge = partial.petDockEdge;
     if (typeof partial.lowResourceMode === 'boolean') next.lowResourceMode = partial.lowResourceMode;
     if (typeof partial.reducedMotion === 'boolean') next.reducedMotion = partial.reducedMotion;
@@ -156,6 +174,10 @@ const ALLOWED_ROUTE_PATTERNS = [
   { method: 'GET', re: /^\/api\/providers\/config$/ },
   { method: 'GET', re: /^\/api\/providers\/free-models(\?.*)?$/ },
   { method: 'GET', re: /^\/api\/models\/registry$/ },
+  { method: 'GET', re: /^\/api\/voice\/status$/ },
+  { method: 'POST', re: /^\/api\/voice\/transcribe$/ },
+  { method: 'POST', re: /^\/api\/voice\/speak$/ },
+  { method: 'POST', re: /^\/api\/voice\/cancel$/ },
   { method: 'POST', re: /^\/api\/providers\/configure$/ },
   { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/remove-key$/ },
   { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/discover$/ },

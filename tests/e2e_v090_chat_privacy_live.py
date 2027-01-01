@@ -217,7 +217,7 @@ def run(skip_live: bool = False) -> dict[str, Any]:
 
                 async def _part1():
                     async with _CDP(ws1) as cdp:
-                        await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v0.9.0')", 15.0)
+                        await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v1.0.0-rc1')", 15.0)
                         await cdp.wait_for("window.__jarvisAvatarDebug?.webglReady === true", 15.0)
                         await asyncio.sleep(1.7)
 
@@ -290,7 +290,7 @@ def run(skip_live: bool = False) -> dict[str, Any]:
 
                     async def _part2():
                         async with _CDP(ws2) as cdp:
-                            await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v0.9.0')", 15.0)
+                            await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v1.0.0-rc1')", 15.0)
                             await cdp.wait_for("window.__jarvisAvatarDebug?.webglReady === true", 15.0)
                             await asyncio.sleep(1.7)
 

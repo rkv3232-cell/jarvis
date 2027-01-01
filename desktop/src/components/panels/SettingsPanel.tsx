@@ -1,6 +1,10 @@
 import React from 'react';
 import { ProviderSettingsSection } from './ProviderSettingsSection';
-import type { DesktopMeta, DesktopPrefs, DeviceItem, DisplayMode, RendererPreference, TargetDevice } from '../../types';
+import { VoiceSettingsSection } from './VoiceSettingsSection';
+import type { DesktopMeta, DesktopPrefs, DeviceItem, DisplayMode, RendererPreference, TargetDevice, VoiceStatusResponse } from '../../types';
+import type { MicDeviceOption } from '../../voice/audioCapture';
+import type { LastAudioMeta } from '../../voice/voiceController';
+import type { VoiceUIState } from '../../voice/voiceStateMachine';
 
 interface SettingsPanelProps {
   meta: DesktopMeta;
@@ -11,6 +15,18 @@ interface SettingsPanelProps {
   activeRendererLabel?: string;
   fps?: number;
   webglFallbackReason?: string | null;
+  voiceState: VoiceUIState;
+  voiceStatus: VoiceStatusResponse | null;
+  mics: MicDeviceOption[];
+  selectedMicId: string;
+  playbackActive: boolean;
+  lastAudioMeta: LastAudioMeta | null;
+  voiceError: string | null;
+  onSelectMic: (id: string) => void;
+  onRefreshMics: () => Promise<void>;
+  onRefreshVoiceStatus: () => Promise<void>;
+  onTestVoice: () => Promise<void>;
+  onStopPlayback: () => void;
   onUpdatePrefs: (partial: Partial<DesktopPrefs>) => Promise<void>;
   onTogglePet: (show: boolean) => Promise<void>;
   onReconnect: () => Promise<void>;
@@ -28,6 +44,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   activeRendererLabel,
   fps,
   webglFallbackReason,
+  voiceState,
+  voiceStatus,
+  mics,
+  selectedMicId,
+  playbackActive,
+  lastAudioMeta,
+  voiceError,
+  onSelectMic,
+  onRefreshMics,
+  onRefreshVoiceStatus,
+  onTestVoice,
+  onStopPlayback,
   onUpdatePrefs,
   onTogglePet,
   onReconnect,
@@ -54,6 +82,23 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
 
         <ProviderSettingsSection onConfigChanged={onReconnect} />
+
+        <VoiceSettingsSection
+          prefs={prefs}
+          voiceState={voiceState}
+          voiceStatus={voiceStatus}
+          mics={mics}
+          selectedMicId={selectedMicId}
+          playbackActive={playbackActive}
+          lastAudioMeta={lastAudioMeta}
+          voiceError={voiceError}
+          onUpdatePrefs={onUpdatePrefs}
+          onSelectMic={onSelectMic}
+          onRefreshMics={onRefreshMics}
+          onRefreshStatus={onRefreshVoiceStatus}
+          onTestVoice={onTestVoice}
+          onStopPlayback={onStopPlayback}
+        />
 
         <div className="card">
           <strong>Avatar &amp; 3D Renderer</strong>

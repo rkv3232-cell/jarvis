@@ -527,7 +527,7 @@ class ConversationEngine:
                     messages=decision.outbound_messages,
                     system_prompt=self.soul_prompt,
                     model=(manual_model.strip() if manual_model else None),
-                    max_tokens=512,
+                    max_tokens=1024,  # headroom for free reasoning models during stream=true (reasoning cannot be disabled when streaming on OpenRouter)
                     timeout_sec=25.0,
                     contains_private_context=decision.contains_private_context,
                     disable_reasoning=True,
@@ -781,7 +781,7 @@ class ConversationEngine:
             messages=decision.outbound_messages,
             system_prompt=self.soul_prompt,
             model=(manual_model.strip() if manual_model else None),
-            max_tokens=512,
+            max_tokens=1024,  # headroom for free reasoning models during stream=true (reasoning cannot be disabled when streaming on OpenRouter)
             timeout_sec=25.0,
             contains_private_context=decision.contains_private_context,
             disable_reasoning=True,

@@ -7,6 +7,7 @@ import { HudOverviewPanel } from './components/panels/HudOverviewPanel';
 import { TasksPanel } from './components/panels/TasksPanel';
 import { MemorySkillsPanel } from './components/panels/MemorySkillsPanel';
 import { SettingsPanel } from './components/panels/SettingsPanel';
+import { useVoiceController } from './voice/voiceController';
 import { jarvisClient } from './services/jarvisClient';
 import type {
   ActiveTab,
@@ -27,7 +28,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.9.0',
+  desktopVersion: '1.0.0-rc1',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -49,6 +50,12 @@ const DEFAULT_PREFS: DesktopPrefs = {
   privacyMode: 'local_only', // NEVER auto-enabled by cloud provider availability!
   includeSafeHistory: false,
   manualModel: '',
+  voiceEnabled: false,
+  ttsOutputMode: 'short_summary',
+  ttsVoiceId: '',
+  ttsRate: 0,
+  ttsVolume: 0.85,
+  explicitAudioConsent: false,
   petEnabled: false,
   petAlwaysOnTop: true,
   petClickThrough: false,
@@ -115,6 +122,22 @@ export default function App() {
   const privacyMode: PrivacyMode = prefs.privacyMode || 'local_only';
   const includeSafeHistory = Boolean(prefs.includeSafeHistory);
   const manualModel = prefs.manualModel || '';
+
+  const voice = useVoiceController({
+    connected,
+    privacyMode,
+    ttsOutputMode: prefs.ttsOutputMode || 'short_summary',
+    ttsVoiceId: prefs.ttsVoiceId || '',
+    ttsRate: prefs.ttsRate ?? 0,
+    ttsVolume: prefs.ttsVolume ?? 0.85,
+    explicitAudioConsent: Boolean(prefs.explicitAudioConsent),
+  });
+  const autoSpeakRef = useRef({ enabled: false, mode: 'short_summary' as string, speak: voice.speakText });
+  autoSpeakRef.current = {
+    enabled: Boolean(prefs.voiceEnabled),
+    mode: prefs.ttsOutputMode || 'short_summary',
+    speak: voice.speakText,
+  };
 
   const updatePrefs = useCallback(async (partial: Partial<DesktopPrefs>) => {
     const next = await jarvisClient.savePrefs(partial);
@@ -301,26 +324,32 @@ export default function App() {
                     : 'Response ready.',
         );
         const sm = streamMetaRef.current;
+        let finalReplyText = '';
         setMessages((prev) =>
-          prev.map((m) =>
-            m.message_id === -999
-              ? {
-                  ...m,
-                  message_id: Date.now(),
-                  provenance: String(d.provenance || sm.prov || 'jarvis_core'),
-                  sourceKind: String(d.source_kind || sm.sourceKind || ''),
-                  providerId: d.provider_id ? String(d.provider_id) : sm.providerId,
-                  model: d.model ? String(d.model) : sm.model,
-                  ttftMs: sm.ttftMs,
-                  buffered: sm.buffered,
-                  privacyMode: sm.privacyMode,
-                  sentCount: sm.sentCount,
-                  excludedSources: sm.excludedSources,
-                  routeReason: sm.routeReason,
-                }
-              : m,
-          ),
+          prev.map((m) => {
+            if (m.message_id === -999) {
+              finalReplyText = m.content;
+              return {
+                ...m,
+                message_id: Date.now(),
+                provenance: String(d.provenance || sm.prov || 'jarvis_core'),
+                sourceKind: String(d.source_kind || sm.sourceKind || ''),
+                providerId: d.provider_id ? String(d.provider_id) : sm.providerId,
+                model: d.model ? String(d.model) : sm.model,
+                ttftMs: sm.ttftMs,
+                buffered: sm.buffered,
+                privacyMode: sm.privacyMode,
+                sentCount: sm.sentCount,
+                excludedSources: sm.excludedSources,
+                routeReason: sm.routeReason,
+              };
+            }
+            return m;
+          }),
         );
+        if (d.ok !== false && finalReplyText && autoSpeakRef.current.enabled && autoSpeakRef.current.mode !== 'text_only') {
+          void autoSpeakRef.current.speak(finalReplyText, { isVoiceCommand: false });
+        }
         void refreshAll();
       } else if (ev.event === 'cancelled') {
         activeStreamIdRef.current = null;
@@ -391,7 +420,8 @@ export default function App() {
 
   const handleEmergencyStop = async () => {
     setAvatarState('cancelled');
-    setCaption('Emergency stop triggered — cancelling active JARVIS tasks...');
+    setCaption('Emergency stop triggered — cancelling active JARVIS tasks & voice...');
+    await voice.interruptAndReset();
     const res = await jarvisClient.emergencyStop();
     if (res.ok) {
       setCaption(`Emergency stop complete — ${res.cancelledCount} active task(s) cancelled.`);
@@ -537,17 +567,21 @@ export default function App() {
       ? 'sleeping'
       : cancelFlash
         ? 'cancelled'
-        : sending && streamStatus
-          ? 'streaming'
-          : tasks.some((t) => t.state === 'awaiting_approval')
-            ? 'waiting_approval'
-            : tasks.some((t) => t.state === 'running')
-              ? 'executing'
-              : !bootDone && avatarState === 'idle'
-                ? 'boot'
-                : privacyMode === 'private_session' && avatarState === 'idle'
-                  ? 'private_session'
-                  : avatarState;
+        : voice.micActive
+          ? 'listening'
+          : voice.playbackActive && !voice.playbackPaused
+            ? 'speaking'
+            : sending && streamStatus
+              ? 'streaming'
+              : tasks.some((t) => t.state === 'awaiting_approval')
+                ? 'waiting_approval'
+                : tasks.some((t) => t.state === 'running')
+                  ? 'executing'
+                  : !bootDone && avatarState === 'idle'
+                    ? 'boot'
+                    : privacyMode === 'private_session' && avatarState === 'idle'
+                      ? 'private_session'
+                      : avatarState;
 
   const handleStopStream = async () => {
     const sid = activeStreamIdRef.current;
@@ -691,8 +725,8 @@ export default function App() {
             windowHidden={windowHidden}
             windowFocused={windowFocused}
             theme={prefs.theme}
-            audioLevel={0}
-            micActive={false}
+            audioLevel={voice.audioLevel}
+            micActive={voice.micActive}
             taskProgressPct={tasks.some((t) => t.state === 'running') ? 55 : 0}
             greetNonce={greetNonce}
             resetPoseNonce={resetPoseNonce}
@@ -785,6 +819,23 @@ export default function App() {
                 setAvatarState('error');
                 setCaption(msg);
               }}
+              voiceState={voice.voiceState}
+              micActive={voice.micActive}
+              micLevel={voice.micLevel}
+              audioLevel={voice.audioLevel}
+              playbackActive={voice.playbackActive}
+              playbackPaused={voice.playbackPaused}
+              explicitAudioConsent={Boolean(prefs.explicitAudioConsent)}
+              transcriptDraft={voice.transcriptDraft}
+              voiceError={voice.voiceError}
+              onChangeTranscriptDraft={voice.setTranscriptDraft}
+              onClearTranscript={voice.clearTranscript}
+              onStartMic={voice.startMic}
+              onStopMic={voice.stopMic}
+              onCancelMic={voice.cancelMic}
+              onSpeakMessage={(txt) => voice.speakText(txt, { forceSpeak: true, isVoiceCommand: true }).then(() => undefined)}
+              onStopPlayback={voice.stopPlayback}
+              onTogglePausePlayback={voice.togglePausePlayback}
             />
           )}
           {activeTab === 'tasks' && (
@@ -816,6 +867,25 @@ export default function App() {
               activeRendererLabel={rendererChoice.renderer === 'robot-3d' ? 'Original 3D Robot (Three.js)' : '2D Canvas Orb (Fallback)'}
               fps={fps}
               webglFallbackReason={webglFallbackReason}
+              voiceState={voice.voiceState}
+              voiceStatus={voice.voiceStatus}
+              mics={voice.mics}
+              selectedMicId={voice.selectedMicId}
+              playbackActive={voice.playbackActive}
+              lastAudioMeta={voice.lastAudioMeta}
+              voiceError={voice.voiceError}
+              onSelectMic={voice.setSelectedMicId}
+              onRefreshMics={voice.refreshMics}
+              onRefreshVoiceStatus={voice.refreshVoiceStatus}
+              onTestVoice={() =>
+                voice
+                  .speakText('Namaste Sir, main JARVIS hoon. OS-native voice playback aur 3D audio sync kaam kar raha hai.', {
+                    forceSpeak: true,
+                    isVoiceCommand: true,
+                  })
+                  .then(() => undefined)
+              }
+              onStopPlayback={voice.stopPlayback}
               onUpdatePrefs={updatePrefs}
               onTogglePet={handleTogglePet}
               onReconnect={refreshAll}

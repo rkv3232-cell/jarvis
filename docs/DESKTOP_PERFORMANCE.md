@@ -1,25 +1,29 @@
-# J.A.R.V.I.S 08 Desktop Performance — Consistent Measurement Windows (`v0.9.0`)
-
-> **Measurement Correction:** `v0.8.0` reported `peak_rss_mb` before the final minimize/restore + tab cycle (`end_of_workload`). `v0.9.0` explicitly separates **Baseline**, **Peak**, **End of Workload**, and **Post-Settling (2.0 s GC settle)** windows.
+# J.A.R.V.I.S 08 Desktop Performance — Consistent Measurement Windows (`v1.0.0-rc1`)
 
 ## Soak Breakdown (`tests/e2e_soak_stability.py`, Real Electron `45.8.3`, `14/14 PASS`)
 
 | Window | Total Tree MB | Main MB | Renderer MB | GPU MB | Other MB | Procs |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline** (3D Robot ready) | **`407.30`** | `109.23` | `98.17` | **`152.51`** | `47.40` | `4` |
-| Switch `10` (`3D ↔ 2D`, persistent canvas) | `420.75` | `113.69` | `99.09` | `160.46` | `47.51` | `4` |
-| Switch `20` | `424.47` | `114.40` | `98.49` | `164.07` | `47.51` | `4` |
-| Switch `30` | `422.69` | `113.69` | `97.39` | **`164.07`** | `47.54` | `4` |
-| After `20×` Companion open/close cycles | `425.15` | `115.94` | `97.46` | `164.13` | `47.61` | `4` |
-| After `15×` Theme changes | `425.21` | `115.97` | `97.51` | `164.11` | `47.61` | `4` |
-| After `100` Local chat turns (`1.92 s`) | `429.70` | `120.09` | `97.89` | `164.11` | `47.61` | `4` |
-| **End of Workload / Peak** *(after min/restore + nav)* | **`477.83`** | `120.05` | `117.46` | `192.71` | `47.61` | `4` |
-| **Post-Settling** *(+2.0 s idle GC)* | **`470.63`** | `119.75` | `114.25` | **`189.02`** | `47.61` | `4` |
+| **Baseline** (3D Robot ready) | **`590.72`** | `107.54` | `98.88` | **`152.03`** | `232.27` | `6` |
+| Switch `10` (`3D ↔ 2D`, persistent canvas) | `609.85` | `111.88` | `98.73` | `166.86` | `232.39` | `6` |
+| Switch `20` | `627.02` | `112.71` | `99.46` | `171.38` | `243.47` | `6` |
+| Switch `30` | `625.64` | `112.27` | `98.61` | **`171.34`** | `243.43` | `6` |
+| After `20×` Companion open/close cycles | `626.32` | `115.01` | `97.49` | `170.29` | `243.54` | `6` |
+| After `15×` Theme changes | `627.06` | `115.67` | `97.57` | `170.29` | `243.54` | `6` |
+| After `100` Local chat turns (`1.51 s`) | `630.38` | `118.45` | `98.21` | `170.19` | `243.54` | `6` |
+| **End of Workload / Peak** *(after min/restore + nav)* | **`675.21`** | `117.70` | `117.88` | `196.11` | `243.52` | `6` |
+| **Post-Settling** *(+2.0 s idle GC)* | **`674.03`** | `117.44` | `120.21` | **`192.86`** | `243.52` | `6` |
 
-## Additional Metrics
-- Cold startup: **`960.67 ms`** | Warm relaunch: **`927.01 ms`** | Graceful shutdown: **`166.43 ms`**
-- Observed 3D FPS: **`58 FPS`** (`108` meshes / `85` geometries) | Idle root CPU: `6.2%` *(1 s window right after nav)*
-- `e2e_v070_3d_runner.py` `3×` switch delta: **`+2.71 MB`**
-- `e2e_electron_runner.py`: stream `184.34 / 776.15 ms`, cancel `48.29 ms`, RSS `418.81 MB`, shutdown `112.28 ms`
+## Additional Metrics (`v1.0.0-rc1`)
+- Cold startup: **`947.61 ms`** (`e2e_soak`) | **`907.99 ms`** (`e2e_v070_3d`) | **`1067.42 ms`** (`e2e_electron`)
+- Warm relaunch: **`1107.28 ms`** (`e2e_soak`) | **`878.76 ms`** (`e2e_v070_3d`) | **`1023.13 ms`** (`e2e_electron`)
+- Graceful shutdown: **`188.28 ms`** (`e2e_soak`) | **`121.33 ms`** (`e2e_v070_3d`) | **`104.17 ms`** (`e2e_electron`)
+- Observed 3D FPS: **`56 FPS`** (`108` meshes / `85` geometries) | Idle root CPU: **`0.0%`**
+- `e2e_v070_3d_runner.py` `3×` switch delta: **`-10.85 MB`**
+- `e2e_electron_runner.py`: stream `349.02 / 901.55 ms`, cancel **`32.86 ms`**, chat roundtrip **`29.15 ms`**
+- Windows SAPI TTS synthesis (`7.978s` WAV): **`3582.77 ms`** (`sync: analyser`, `peak_robot_audio_level: 0.0964`)
 - Remaining child processes after quit: **`0`**
-- **Honest Assessment:** Persistent WebGL canvas keeps `30×` `3D ↔ 2D` GPU RSS virtually flat (`+11.56 MB`: `152.51 → 164.07 MB`). Minimize/restore + tab navigation raised settled tree RAM `+63.33 MB` above baseline (`407.30 → 470.63 MB`), so we do **not** claim literal zero memory retention from this bounded soak.
+
+## Honest Memory Note (`v0.9.0` → `v1.0.0-rc1`)
+- Main (`107.54 MB`), Renderer (`98.88 MB`), and GPU (`152.03 MB`) baselines match `v0.9.0` almost identically (`30×` switch GPU delta `+19.31 MB`).
+- **Process Overhead Change:** `procs` rose from `4` → `6` and `other` rose from `~47 MB` → `232–243 MB` because Electron spawned Chromium's utility/audio subsystem processes alongside voice hooks (`useVoiceController`). That raised total tree baseline from `407.30` → **`590.72 MB`** (settled **`674.03 MB`**). Deferring `AudioContext` / media checks strictly until user action should be evaluated in Phase 09 if 8 GB laptop pressure rises.

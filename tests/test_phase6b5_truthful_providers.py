@@ -90,7 +90,7 @@ def test_provider_config_api_zero_echo_and_qa_fixture_excluded(tmp_path: Path) -
     h = {"Authorization": "Bearer tok-cfg"}
     fake = "gsk_SYNTHFAKE_NO_ECHO_9999"
     with TestClient(app_empty) as client:
-        assert client.get("/api/version").json()["version"] == "0.9.0"
+        assert client.get("/api/version").json()["version"] == "1.0.0-rc1"
         c0 = client.get("/api/providers/config", headers=h).json()
         assert c0["ai_configuration_required"] is True
         assert c0["live_ready_count"] == 0
@@ -209,7 +209,7 @@ def test_truthful_semantic_states_soul_conversations_and_dashboard(tmp_path: Pat
         }.issubset(ids)
         by_id = {row["id"]: row for row in dash}
         assert by_id["cloud_ai"]["status"] == "Blocked"
-        assert by_id["voice"]["status"] == "Not supported"
+        assert by_id["voice"]["status"] == "Partially working"
         assert by_id["vision"]["status"] == "Blocked"
 
         # 8. Real external Win32 UIA action -> ONLY THIS gets VERIFIED_COMPLETE!

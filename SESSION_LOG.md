@@ -5,6 +5,12 @@
 ## 2026-12-31 — Day Agent (Main PC)
 - Verified RAJ PC (`i9-14900K`, `31.77 GB RAM`, `Intel UHD Graphics`, `E:` `132.34 GB` free) and cloned `hermes-agent/`, `openclaw/`, `NOCA/`, `NemoClaw/`. Skipped archived `UI-TARS-desktop` (CVE-2026-81735).
 
+## 2027-01-01 — Night Agent (Laptop) — Phase 08 (`v1.0.0-rc1` Voice Integration Candidate)
+- **Live OpenRouter Streaming Re-Verification (`4/4` exact budget):** `REQ 1/4` `liquid/lfm-3-1.7b:free` (`15` chunks, `2689.1 ms`) & `REQ 2/4` `nvidia/nemotron-3.5-lightning:free` (`6` chunks, `5691.3 ms`) PASS (HTTP `400` fixed!). `REQ 3/4` & `4/4` desktop full `SOUL.md` stream returned honest `EMPTY_RESPONSE` (reasoning consumed `512`/`1024` tokens).
+- **Voice Subsystem (`voice/` + `desktop/src/voice/`):** Real OS-native Windows SAPI TTS (`Microsoft David Desktop`, `Zira`), real PCM WAV RMS envelope + Web Audio `GainNode` + `AnalyserNode` (`600ms` decode timeout + `40ms` pump), strict WAV validation, Markdown/emoji/secret/OTP/Aadhaar speech redaction, separate `explicitAudioConsent` gate (`retain_raw_audio: false`), monotonic push-to-interrupt cancellation, `VoiceSettingsSection`, `ChatPanel` Voice Bar + editable transcript, real 3D robot `audioLevel` sync (`peak=0.0964`). `LIVE_STT: BLOCKED` (Sarvam unconfirmed / prior `402`), wake-word `DISABLED_POLICY`, cloning `ON HOLD`.
+- **Verification:** `npm run build` (`0` TS errors), **`87/87` pytest**, **`4/4` non-live `e2e_v100`**, **`5/5` non-live `e2e_v090`**, **`13/13` 3D**, **`18/18` Electron**, **`14/14` soak (`56 FPS`, `590.72 → 675.21 → 674.03 MB`, `0` leaked procs)**.
+- **Next Step:** Phase 09 compact desktop prompt / buffered `reasoning:false`, RAJ PC cutover (`docs/NEXT_PHASE.md`).
+
 ## 2026-12-31 — Night Agent (Laptop) — Phase 0 + 1 (`ddf82ec`)
 - PRD v1.0 foundation, L1–L4 `PolicyEngine`, cloud-first `ModelRouter`, 10 `SKILL.md` specs, portable doctor scripts (`16/16 PASS`).
 

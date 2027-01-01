@@ -14,6 +14,9 @@ import type {
   ModelRegistryResponse,
   PrivacyMode,
   ProviderCapItem,
+  TTSOutputMode,
+  VoiceSpeakResponse,
+  VoiceStatusResponse,
   ProviderConfigResponse,
   ReadyInfo,
   SkillsResponse,
@@ -29,7 +32,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.9.0',
+  desktopVersion: '1.0.0-rc1',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -205,6 +208,26 @@ export const jarvisClient = {
   freeModels: (providerId = 'openrouter_cloud') =>
     callApi<FreeModelsResponse>('GET', `/api/providers/free-models?provider_id=${encodeURIComponent(providerId)}`),
   modelRegistry: () => callApi<ModelRegistryResponse>('GET', '/api/models/registry'),
+  voiceStatus: () => callApi<VoiceStatusResponse>('GET', '/api/voice/status'),
+  voiceSpeak: (payload: {
+    text: string;
+    tts_provider_id?: string;
+    voice_id?: string;
+    rate?: number;
+    output_mode?: TTSOutputMode;
+    is_voice_command?: boolean;
+    privacy_mode?: PrivacyMode;
+    explicit_audio_consent?: boolean;
+  }) => callApi<VoiceSpeakResponse>('POST', '/api/voice/speak', payload, { timeoutMs: 25000 }),
+  voiceTranscribe: (payload: {
+    audio_base64: string;
+    stt_provider_id?: string;
+    language_hint?: string;
+    privacy_mode?: PrivacyMode;
+    explicit_audio_consent?: boolean;
+    one_shot_private_approval?: boolean;
+  }) => callApi<{ ok: boolean; error_code?: string; message?: string; stt?: { text?: string; normalized_text?: string } }>('POST', '/api/voice/transcribe', payload, { timeoutMs: 25000 }),
+  voiceCancel: () => callApi<{ ok: boolean; cancelled_turn_id: number }>('POST', '/api/voice/cancel'),
   channelsStatus: () => callApi<{ channels: Array<Record<string, unknown>> }>('GET', '/api/channels/status'),
   adaptersStatus: () => callApi<Record<string, unknown>>('GET', '/api/adapters/status'),
   schedulerStatus: () => callApi<Record<string, unknown>>('GET', '/api/scheduler/status'),

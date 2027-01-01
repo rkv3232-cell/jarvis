@@ -12,6 +12,7 @@ export type DisplayMode = 'hud' | 'focus' | 'cockpit' | 'minimal' | 'conversatio
 export type ActiveTab = 'hud' | 'chat' | 'tasks' | 'memory' | 'skills' | 'settings';
 export type RendererPreference = 'auto' | 'robot-3d' | 'canvas-orb-2d';
 export type PrivacyMode = 'local_only' | 'cloud_chat' | 'private_session';
+export type TTSOutputMode = 'text_only' | 'voice_commands_only' | 'short_summary' | 'speak_all';
 
 export interface DesktopPrefs {
   theme: 'dark' | 'light';
@@ -23,6 +24,12 @@ export interface DesktopPrefs {
   privacyMode?: PrivacyMode;
   includeSafeHistory?: boolean;
   manualModel?: string;
+  voiceEnabled?: boolean;
+  ttsOutputMode?: TTSOutputMode;
+  ttsVoiceId?: string;
+  ttsRate?: number;
+  ttsVolume?: number;
+  explicitAudioConsent?: boolean;
   petEnabled: boolean;
   petAlwaysOnTop?: boolean;
   petClickThrough?: boolean;
@@ -203,6 +210,61 @@ export interface ModelRegistryResponse {
   last_success_at?: string | null;
   last_latency_ms?: number | null;
   models: ModelCapabilityRecord[];
+}
+
+export interface VoiceVoiceInfo {
+  voice_id: string;
+  name: string;
+  culture: string;
+  gender: string;
+  provider_id: string;
+  enabled: boolean;
+}
+
+export interface VoiceProviderRow {
+  provider_id: string;
+  display_name: string;
+  configured?: boolean;
+  available?: boolean;
+  is_cloud_provider: boolean;
+  readiness: string;
+  note?: string;
+}
+
+export interface VoiceStatusResponse {
+  mic_default: string;
+  retain_raw_audio: boolean;
+  voice_cloning: string;
+  wake_word: string;
+  live_stt_status: string;
+  tts_status: string;
+  default_tts_provider: string;
+  active_turn_id: number;
+  stt_providers: VoiceProviderRow[];
+  tts_providers: VoiceProviderRow[];
+  voices: VoiceVoiceInfo[];
+}
+
+export interface VoiceSpeakResponse {
+  ok: boolean;
+  skipped?: boolean;
+  reason?: string;
+  turn_id?: number;
+  error_code?: string;
+  message?: string;
+  tts?: {
+    ok: boolean;
+    provider_id: string;
+    voice_id: string;
+    spoken_text: string;
+    mime_type: string;
+    duration_sec: number;
+    amplitude_envelope: number[];
+    supports_real_waveform: boolean;
+    redacted_sensitive: boolean;
+    audio_base64?: string;
+    latency_ms: number;
+  };
 }
 
 export interface DocumentAttachment {

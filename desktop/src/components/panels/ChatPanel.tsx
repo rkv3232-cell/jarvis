@@ -36,6 +36,23 @@ interface ChatPanelProps {
   onRenameConversation?: (convId: string, title: string) => Promise<boolean>;
   onNewConversation: () => void;
   onValidationError: (msg: string) => void;
+  voiceState?: string;
+  micActive?: boolean;
+  micLevel?: number;
+  audioLevel?: number;
+  playbackActive?: boolean;
+  playbackPaused?: boolean;
+  explicitAudioConsent?: boolean;
+  transcriptDraft?: string;
+  voiceError?: string | null;
+  onChangeTranscriptDraft?: (val: string) => void;
+  onClearTranscript?: () => void;
+  onStartMic?: () => Promise<void>;
+  onStopMic?: () => Promise<void>;
+  onCancelMic?: () => void;
+  onSpeakMessage?: (text: string) => Promise<void>;
+  onStopPlayback?: () => void;
+  onTogglePausePlayback?: () => void;
 }
 
 function shortSourceLabel(m: ConversationMessage): string {
@@ -75,6 +92,23 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onRenameConversation,
   onNewConversation,
   onValidationError,
+  voiceState = 'idle',
+  micActive = false,
+  micLevel = 0,
+  audioLevel = 0,
+  playbackActive = false,
+  playbackPaused = false,
+  explicitAudioConsent = false,
+  transcriptDraft = '',
+  voiceError = null,
+  onChangeTranscriptDraft,
+  onClearTranscript,
+  onStartMic,
+  onStopMic,
+  onCancelMic,
+  onSpeakMessage,
+  onStopPlayback,
+  onTogglePausePlayback,
 }) => {
   const [draft, setDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -381,6 +415,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                         Regen
                       </button>
                     )}
+                    {m.role === 'assistant' && m.content && onSpeakMessage && (
+                      <button
+                        type="button"
+                        className="msg-act-btn"
+                        data-testid={`speak-msg-${idx}`}
+                        onClick={() => void onSpeakMessage(m.content)}
+                      >
+                        Speak
+                      </button>
+                    )}
                     {m.role === 'assistant' && m.content && (
                       <button
                         type="button"
@@ -412,6 +456,126 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       </div>
 
       <div className="chat-composer">
+        {(onStartMic || onStopPlayback) && (
+          <div className="voice-bar" data-testid="voice-bar">
+            <div className="toolbar-group" style={{ gap: 5 }}>
+              {onStartMic && !micActive && (
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  data-testid="mic-record-btn"
+                  onClick={() => void onStartMic()}
+                >
+                  Mic
+                </button>
+              )}
+              {onStopMic && micActive && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-danger"
+                  data-testid="mic-stop-btn"
+                  onClick={() => void onStopMic()}
+                >
+                  Stop Mic
+                </button>
+              )}
+              {onCancelMic && micActive && (
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  data-testid="mic-cancel-btn"
+                  onClick={onCancelMic}
+                >
+                  Cancel
+                </button>
+              )}
+              {playbackActive && onTogglePausePlayback && (
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  data-testid="voice-pause-btn"
+                  onClick={onTogglePausePlayback}
+                >
+                  {playbackPaused ? 'Resume' : 'Pause'}
+                </button>
+              )}
+              {playbackActive && onStopPlayback && (
+                <button
+                  type="button"
+                  className="btn btn-xs btn-danger"
+                  data-testid="voice-stop-btn"
+                  onClick={onStopPlayback}
+                >
+                  Stop Voice
+                </button>
+              )}
+            </div>
+
+            <div className="voice-meter-track" title="Live RMS level (mic or playback)">
+              <div
+                className={`voice-meter-fill ${micActive ? 'meter-mic' : playbackActive ? 'meter-tts' : ''}`}
+                data-testid="voice-rms-meter"
+                style={{ width: `${Math.round(Math.min(1, micActive ? micLevel : audioLevel) * 100)}%` }}
+              />
+            </div>
+
+            <span className="muted mono" style={{ fontSize: 10 }} data-testid="voice-privacy-chip">
+              {micActive
+                ? 'MIC ON'
+                : playbackActive
+                  ? 'SPEAKING'
+                  : voiceState === 'synthesizing'
+                    ? 'SYNTH...'
+                    : privacyMode === 'local_only' || privacyMode === 'private_session'
+                      ? 'Audio: Local'
+                      : explicitAudioConsent
+                        ? 'Audio: Consent ON'
+                        : 'Audio: Consent OFF'}
+            </span>
+          </div>
+        )}
+
+        {voiceError && (
+          <div className="muted mono" style={{ color: 'var(--warn)', fontSize: 11 }} data-testid="chat-voice-error">
+            {voiceError}
+          </div>
+        )}
+
+        {transcriptDraft && onChangeTranscriptDraft && (
+          <div className="transcript-card" data-testid="transcript-preview-card">
+            <div className="card-row">
+              <span className="mono" style={{ fontSize: 10, color: 'var(--accent)' }}>Edit transcript before sending:</span>
+              {onClearTranscript && (
+                <button type="button" className="btn btn-xs" onClick={onClearTranscript}>
+                  Discard
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              className="input"
+              aria-label="Editable voice transcript"
+              data-testid="transcript-edit-input"
+              value={transcriptDraft}
+              onChange={(e) => onChangeTranscriptDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-xs btn-active"
+              data-testid="transcript-send-btn"
+              disabled={sending}
+              onClick={() => {
+                const txt = transcriptDraft.trim();
+                if (!txt) return;
+                onClearTranscript?.();
+                void onSend(txt);
+              }}
+            >
+              Send Transcript
+            </button>
+          </div>
+        )}
+
         {attachment && (
           <div className="card-row pill pill-ok" data-testid="attached-doc-chip">
             <span>{attachment.filename} ({Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB) — local Q&amp;A</span>

@@ -68,8 +68,33 @@ from providers.free_model_router import classify_free_model, recommend_free_rout
 from providers.free_tier_policy import evaluate_model_eligibility
 from providers.provider_registry import ProviderRegistry
 from providers.secret_store import ProviderSecretStore
+from voice.voice_service import VoiceService
 
-CORE_VERSION = "0.9.0"
+CORE_VERSION = "1.0.0-rc1"
+
+
+class VoiceTranscribeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    audio_base64: str = Field(..., min_length=1, max_length=3_000_000)
+    stt_provider_id: str = Field(default="sarvam_stt", pattern="^(sarvam_stt|groq_whisper_stt|windows_sapi_stt)$")
+    language_hint: str = Field(default="hi-IN", max_length=20)
+    privacy_mode: str = Field(default="local_only", pattern="^(local_only|cloud_chat|private_session)$")
+    explicit_audio_consent: bool = False
+    one_shot_private_approval: bool = False
+
+
+class VoiceSpeakBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(..., min_length=1, max_length=2000)
+    tts_provider_id: str = Field(default="windows_sapi_tts", pattern="^(windows_sapi_tts|edge_tts_opt_in|sarvam_tts)$")
+    voice_id: Optional[str] = Field(default=None, max_length=160)
+    rate: int = Field(default=0, ge=-6, le=6)
+    output_mode: str = Field(default="short_summary", pattern="^(text_only|voice_commands_only|short_summary|speak_all)$")
+    is_voice_command: bool = True
+    privacy_mode: str = Field(default="local_only", pattern="^(local_only|cloud_chat|private_session)$")
+    explicit_audio_consent: bool = False
 
 
 class ProviderConfigureBody(BaseModel):
@@ -241,6 +266,7 @@ def create_app(
     tg_offsets = TelegramOffsetStore(runtime_dir / "telegram_offsets.db")
     tg_status = TelegramStatusStore(runtime_dir / "telegram_status.db")
     research_svc = research_service or ResearchService()
+    voice_svc = VoiceService()
     providers = provider_registry if provider_registry is not None else ProviderRegistry(secret_store=ProviderSecretStore(runtime_dir))
     secret_store = providers.secret_store if providers.secret_store is not None else ProviderSecretStore(runtime_dir)
     dispatcher = CommandDispatcher()
@@ -1047,6 +1073,47 @@ def create_app(
         "google/gemma-4-26b-a4b-it:free": {"status": "rate_limited", "note": "Previously returned RATE_LIMITED during free-tier probe."},
     }
 
+    # --- Voice Subsystem Endpoints (v1.0.0 voice integration candidate) ---
+
+    @app.get("/api/voice/status", dependencies=[Depends(require_auth)])
+    async def voice_status_endpoint() -> dict[str, Any]:
+        return await asyncio.to_thread(voice_svc.status)
+
+    @app.post("/api/voice/transcribe", dependencies=[Depends(require_auth)])
+    async def voice_transcribe_endpoint(body: VoiceTranscribeBody) -> JSONResponse:
+        try:
+            raw_bytes = base64.b64decode(body.audio_base64, validate=True)
+        except Exception:
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": "INVALID_BASE64", "message": "Invalid audio base64."})
+        out = await voice_svc.transcribe_audio(
+            audio_bytes=raw_bytes,
+            stt_provider_id=body.stt_provider_id,
+            language_hint=body.language_hint,
+            privacy_mode=body.privacy_mode,
+            explicit_audio_consent=body.explicit_audio_consent,
+            one_shot_private_approval=body.one_shot_private_approval,
+        )
+        return JSONResponse(status_code=200, content=out)
+
+    @app.post("/api/voice/speak", dependencies=[Depends(require_auth)])
+    async def voice_speak_endpoint(body: VoiceSpeakBody) -> JSONResponse:
+        out = await voice_svc.synthesize_speech(
+            text=body.text,
+            tts_provider_id=body.tts_provider_id,
+            voice_id=body.voice_id,
+            rate=body.rate,
+            output_mode=body.output_mode,
+            is_voice_command=body.is_voice_command,
+            privacy_mode=body.privacy_mode,
+            explicit_audio_consent=body.explicit_audio_consent,
+            include_audio_base64=True,
+        )
+        return JSONResponse(status_code=200, content=out)
+
+    @app.post("/api/voice/cancel", dependencies=[Depends(require_auth)])
+    async def voice_cancel_endpoint() -> dict[str, Any]:
+        return voice_svc.cancel_active()
+
     @app.get("/api/models/registry", dependencies=[Depends(require_auth)])
     async def models_registry_endpoint() -> dict[str, Any]:
         caps = providers.list_capabilities()
@@ -1120,7 +1187,7 @@ def create_app(
             {"id": "documents", "name": "Document Q&A (7 formats)", "status": "Locally tested", "evidence_level": "LIVE_E2E", "detail": "TXT/MD/CSV/JSON/PDF/DOCX/XLSX embedded text + conflict flags (no OCR)."},
             {"id": "desktop_control", "name": "Safe Windows Desktop Control", "status": "Live verified", "evidence_level": "LIVE_E2E", "detail": "Verified Calc/Notepad + real external Win32 UIA QA Editor."},
             {"id": "device_mesh", "name": "Multi-Device Mesh (PC/Laptop)", "status": "Live verified" if pc_online else "Partially working", "evidence_level": "LIVE_E2E" if pc_online else "ISOLATED_TEST", "detail": "Laptop online; RAJ PC offline (zero silent fallback)." if not pc_online else "RAJ PC + Laptop online."},
-            {"id": "voice", "name": "Voice (STT / TTS / Cloning)", "status": "Not supported", "evidence_level": "ON_HOLD", "detail": "Push-to-talk pending; voice cloning ON HOLD; zero local voice models."},
+            {"id": "voice", "name": "Voice (STT / TTS / Cloning)", "status": "Partially working", "evidence_level": "LIVE_E2E", "detail": "Windows SAPI OS-native TTS ready (real WAV waveform); LIVE_STT blocked; wake-word disabled; cloning ON HOLD."},
             {"id": "vision", "name": "Private Camera / Screen Vision", "status": "Blocked", "evidence_level": "POLICY_LOCK", "detail": "Private camera OFF; no silent screen uploads."},
             {"id": "telegram", "name": "Telegram Channel", "status": "Implemented" if not tg_st.get("polling_active") else "Live verified", "evidence_level": "MOCKED", "detail": f"state={tg_st.get('state', 'disabled')}, polling={bool(tg_st.get('polling_active'))}."},
             {"id": "external_adapters", "name": "External Agent Adapters", "status": "Partially working" if (hermes_inst or openclaw_inst) else "Not installed", "evidence_level": "STATIC_ONLY", "detail": f"hermes={hermes_inst}, openclaw={openclaw_inst} (adapter boundaries ready)."},

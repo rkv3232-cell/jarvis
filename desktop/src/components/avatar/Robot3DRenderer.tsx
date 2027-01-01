@@ -17,6 +17,8 @@ declare global {
       contextCount: number;
       state: string;
       fps: number;
+      audioLevel: number;
+      micActive: boolean;
     };
   }
 }
@@ -193,6 +195,8 @@ export const Robot3DRenderer: React.FC<Robot3DProps> = ({
       contextCount: _globalWebglContextsCreated,
       state: liveRef.current.state,
       fps: 0,
+      audioLevel: liveRef.current.audioLevel,
+      micActive: liveRef.current.micActive,
     };
 
     const tick = (nowMs: number) => {
@@ -266,6 +270,9 @@ export const Robot3DRenderer: React.FC<Robot3DProps> = ({
         window.__jarvisAvatarDebug.state = resolved.state;
       }
       if (window.__jarvisAvatarDebug) {
+        window.__jarvisAvatarDebug.state = resolved.state;
+        window.__jarvisAvatarDebug.audioLevel = Number(cur.audioLevel.toFixed(4));
+        window.__jarvisAvatarDebug.micActive = Boolean(cur.micActive);
         (window.__jarvisAvatarDebug as Record<string, unknown>).cameraZ = Number(camera.position.z.toFixed(2));
       }
     };
