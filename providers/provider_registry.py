@@ -141,6 +141,7 @@ class ProviderRegistry:
     ) -> ProviderResponse:
         """Dispatch request across eligible providers respecting cooldown & privacy rules."""
         last_error: Optional[ProviderError] = None
+        attempted_error: Optional[ProviderError] = None
         for idx, pid in enumerate(provider_order):
             provider = self._providers.get(pid)
             if provider is None:
@@ -195,12 +196,14 @@ class ProviderRegistry:
             except ProviderError as exc:
                 if exc.code == ProviderErrorCode.CANCELLED:
                     raise
-                self.tracker.record_failure(pid, exc.code.value, now=now)
+                self.tracker.record_failure(pid, exc.code.value, now=now, retry_after_sec=exc.retry_after_sec)
                 last_error = exc
+                if attempted_error is None:
+                    attempted_error = exc
                 if request.contains_private_context and not allow_fallback_on_private:
                     raise
 
-        raise last_error or ProviderError(
+        raise attempted_error or last_error or ProviderError(
             ProviderErrorCode.PROVIDER_UNAVAILABLE,
             "Koi bhi authorized cloud provider available nahi hai.",
             provider_id="none",
@@ -220,6 +223,7 @@ class ProviderRegistry:
         t0 = _time.perf_counter()
         ttft_ms: Optional[float] = None
         last_error: Optional[ProviderError] = None
+        attempted_error: Optional[ProviderError] = None
         # Bound context length safely so oversized histories never blow provider token windows
         trimmed_msgs = list(request.messages[-10:])
         req = ProviderRequest(
@@ -290,7 +294,7 @@ class ProviderRegistry:
             try:
                 model_id = provider.resolve_model(req.model)
             except ProviderError as exc:
-                self.tracker.record_failure(pid, exc.code.value, now=now)
+                self.tracker.record_failure(pid, exc.code.value, now=now, retry_after_sec=exc.retry_after_sec)
                 last_error = exc
                 continue
 
@@ -358,8 +362,10 @@ class ProviderRegistry:
                 if exc.code == ProviderErrorCode.CANCELLED:
                     yield ("cancelled", {"provider_id": pid, "partial_chars": total_chars, "ttft_ms": ttft_ms})
                     return
-                self.tracker.record_failure(pid, exc.code.value, now=now)
+                self.tracker.record_failure(pid, exc.code.value, now=now, retry_after_sec=exc.retry_after_sec)
                 last_error = exc
+                if attempted_error is None:
+                    attempted_error = exc
                 if emitted_any:
                     # Mid-stream failure: never restart silently on another provider and duplicate text!
                     yield ("error", {**exc.to_dict(), "mid_stream": True, "partial_chars": total_chars})
@@ -371,7 +377,7 @@ class ProviderRegistry:
                 if exc.retryable:
                     await asyncio.sleep(0.05)
 
-        final_err = last_error or ProviderError(
+        final_err = attempted_error or last_error or ProviderError(
             ProviderErrorCode.PROVIDER_UNAVAILABLE,
             "Koi bhi authorized cloud provider available nahi hai.",
             provider_id="none",

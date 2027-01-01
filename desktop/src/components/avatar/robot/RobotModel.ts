@@ -31,8 +31,8 @@ export function buildJarvisRobot(): RobotRig {
   const arms = createRobotArms(materials);
   const legs = createRobotLegs(materials);
 
-  // Connect articulated hierarchy cleanly
-  head.neckPivot.position.set(0, 0.59, 0);
+  // Connect articulated hierarchy cleanly (compact torso top at local y=0.53)
+  head.neckPivot.position.set(0, 0.53, 0);
   body.torsoPivot.add(head.neckPivot);
 
   body.torsoPivot.add(arms.left.shoulderPivot);

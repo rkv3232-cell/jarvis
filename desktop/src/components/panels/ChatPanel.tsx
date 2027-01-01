@@ -90,6 +90,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           p.enabled !== false &&
           p.configured &&
           p.model_configured &&
+          p.model_eligibility === 'verified_free' &&
           p.last_error_code !== 'INVALID_CREDENTIALS',
       ),
     [providers],
@@ -248,7 +249,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           data-testid="provider-status-pill"
         >
           {liveReadyProviders.length > 0
-            ? `LIVE CLOUD: ${liveReadyProviders[0].provider_id}`
+            ? `LIVE CLOUD: ${liveReadyProviders[0].provider_id}${liveReadyProviders[0].model ? ` / ${liveReadyProviders[0].model}` : ''}`
             : qaFixtureProviders.length > 0
               ? `QA FIXTURE (${qaFixtureProviders[0].provider_id}) • NO LIVE KEY`
               : 'AI Configuration Required'}
@@ -385,6 +386,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             <label className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
               <input
                 type="checkbox"
+                data-testid="cloud-chat-toggle"
                 checked={allowCloudChat}
                 onChange={(e) => onToggleCloudChat(e.target.checked)}
               />

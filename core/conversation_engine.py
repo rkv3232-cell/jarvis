@@ -348,6 +348,8 @@ class ConversationEngine:
             req = ProviderRequest(
                 messages=history_msgs[-8:],
                 system_prompt=self.soul_prompt,
+                max_tokens=512,
+                timeout_sec=25.0,
                 contains_private_context=False,
             )
             try:
@@ -528,6 +530,8 @@ class ConversationEngine:
         req = ProviderRequest(
             messages=history_msgs[-8:],
             system_prompt=self.soul_prompt,
+            max_tokens=512,
+            timeout_sec=25.0,
             contains_private_context=False,
             cancel_event=ev_cancel,
         )

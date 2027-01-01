@@ -3,6 +3,7 @@ import { AvatarHost } from './components/avatar/AvatarHost';
 import type { AvatarState } from './components/avatar/types';
 import { chooseAvatarRenderer, detectWebGLSupport } from './components/avatar/AvatarPerformanceManager';
 import { ChatPanel } from './components/panels/ChatPanel';
+import { HudOverviewPanel } from './components/panels/HudOverviewPanel';
 import { TasksPanel } from './components/panels/TasksPanel';
 import { MemorySkillsPanel } from './components/panels/MemorySkillsPanel';
 import { SettingsPanel } from './components/panels/SettingsPanel';
@@ -25,7 +26,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.7.1',
+  desktopVersion: '0.8.0',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -69,6 +70,8 @@ export default function App() {
   const [backendVersion, setBackendVersion] = useState<string | null>(null);
   const [connError, setConnError] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<{ cpu?: number; ram?: number; availGb?: number }>({});
+  const [telemetryRaw, setTelemetryRaw] = useState<Record<string, Record<string, number>> | null>(null);
+  const [schedulerInfo, setSchedulerInfo] = useState<Record<string, unknown> | null>(null);
 
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -91,6 +94,7 @@ export default function App() {
   const [wsStatus, setWsStatus] = useState<string>('disconnected');
   const [chatError, setChatError] = useState<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
+  const cloudAutoEnabledRef = useRef(false);
   const streamMetaRef = useRef<{ convId?: string; prov?: string; sourceKind?: string; buffered?: boolean; startAt?: number; ttftMs?: number }>({});
 
   const updatePrefs = useCallback(async (partial: Partial<DesktopPrefs>) => {
@@ -123,7 +127,7 @@ export default function App() {
     setBackendVersion(h.data.version);
     setConnError(null);
 
-    const [devR, taskR, skillR, capDashR, provR, chR, adR, convR, sysR] = await Promise.all([
+    const [devR, taskR, skillR, capDashR, provR, chR, adR, convR, sysR, schR] = await Promise.all([
       jarvisClient.devices(),
       jarvisClient.listTasks(30),
       jarvisClient.skills(),
@@ -133,18 +137,37 @@ export default function App() {
       jarvisClient.adaptersStatus(),
       jarvisClient.listConversations(20),
       jarvisClient.systemStatus(),
+      jarvisClient.schedulerStatus(),
     ]);
 
     if (devR.ok && devR.data) setDevices(devR.data.devices || []);
     if (taskR.ok && taskR.data) setTasks(taskR.data.tasks || []);
     if (skillR.ok && skillR.data) setSkillsResp(skillR.data);
     if (capDashR.ok && capDashR.data) setCapabilityRows(capDashR.data.capabilities || []);
-    if (provR.ok && provR.data) setProviders(provR.data.providers || []);
+    if (provR.ok && provR.data) {
+      const plist = provR.data.providers || [];
+      setProviders(plist);
+      const hasLiveReady = plist.some(
+        (p) =>
+          p.source_kind === 'live_cloud' &&
+          p.enabled !== false &&
+          p.configured &&
+          p.model_configured &&
+          p.model_eligibility === 'verified_free' &&
+          p.last_error_code !== 'INVALID_CREDENTIALS',
+      );
+      if (hasLiveReady && !cloudAutoEnabledRef.current) {
+        cloudAutoEnabledRef.current = true;
+        setAllowCloudChat(true);
+      }
+    }
     if (chR.ok && chR.data) setChannels(chR.data.channels || []);
     if (adR.ok && adR.data) setAdapters(adR.data);
     if (convR.ok && convR.data) setConversations(convR.data.conversations || []);
+    if (schR.ok && schR.data) setSchedulerInfo(schR.data);
     if (sysR.ok && sysR.data?.status?.telemetry) {
       const tel = sysR.data.status.telemetry;
+      setTelemetryRaw(tel);
       setTelemetry({
         cpu: tel.cpu?.cpu_percent,
         ram: tel.ram?.ram_percent,
@@ -253,6 +276,19 @@ export default function App() {
         else if (sem === 'CANCELLED') setAvatarState('cancelled');
         else setAvatarState('response_ready');
         if (d.ok !== false) setLastResponseAt(new Date().toLocaleTimeString());
+        setCaption(
+          sem === 'VERIFIED_COMPLETE'
+            ? 'Verified complete with independent evidence.'
+            : sem === 'PROVIDER_UNAVAILABLE'
+              ? 'Cloud provider unavailable.'
+              : sem === 'DOCUMENT_ANSWER_READY'
+                ? 'Document answer ready.'
+                : sem === 'BLOCKED'
+                  ? 'Action blocked by safety/device policy.'
+                  : sem === 'FAILED'
+                    ? 'Request failed — check details.'
+                    : 'Response ready.',
+        );
         const srcTag = streamMetaRef.current.sourceKind && streamMetaRef.current.sourceKind !== 'local_deterministic' && streamMetaRef.current.sourceKind !== 'live_cloud'
           ? ` • ${streamMetaRef.current.sourceKind}`
           : '';
@@ -300,6 +336,7 @@ export default function App() {
         else if (e.key === '3') setActiveTab('memory');
         else if (e.key === '4') setActiveTab('skills');
         else if (e.key === '5') setActiveTab('settings');
+        else if (e.key === '6') setActiveTab('hud');
       } else if (e.key === 'Escape' && prefs.displayMode === 'focus') {
         void updatePrefs({ displayMode: 'hud' });
       }
@@ -598,6 +635,7 @@ export default function App() {
       <div className="main-area">
         <nav className="left-dock" aria-label="Primary navigation">
           {([
+            ['hud', 'HUD'],
             ['chat', 'Chat'],
             ['tasks', 'Tasks'],
             ['memory', 'Mem'],
@@ -664,6 +702,20 @@ export default function App() {
         </main>
 
         <aside className="right-panel">
+          {activeTab === 'hud' && (
+            <HudOverviewPanel
+              meta={meta}
+              connected={connected}
+              telemetryRaw={telemetryRaw}
+              devices={devices}
+              tasks={tasks}
+              providers={providers}
+              schedulerInfo={schedulerInfo}
+              onRefresh={refreshAll}
+              onOpenConfig={() => setActiveTab('settings')}
+              onEmergencyStop={handleEmergencyStop}
+            />
+          )}
           {activeTab === 'chat' && (
             <ChatPanel
               messages={messages}

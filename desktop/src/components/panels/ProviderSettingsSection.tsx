@@ -23,17 +23,22 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [busy, setBusy] = useState(false);
 
-  const load = async () => {
+  const load = async (autoPickBest = false) => {
     const r = await jarvisClient.providersConfig();
     if (r.ok && r.data) {
       setCfg(r.data);
-      const cur = r.data.providers.find((p) => p.provider_id === selectedId) || r.data.providers[0];
-      if (cur) setModelInput(cur.model || '');
+      const best = autoPickBest
+        ? r.data.providers.find((p) => p.configured && p.enabled !== false) || r.data.providers[0]
+        : r.data.providers.find((p) => p.provider_id === selectedId) || r.data.providers[0];
+      if (best) {
+        if (autoPickBest) setSelectedId(best.provider_id);
+        setModelInput(best.model || '');
+      }
     }
   };
 
   useEffect(() => {
-    void load();
+    void load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

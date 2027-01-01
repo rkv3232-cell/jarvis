@@ -17,7 +17,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.7.2';
+const DESKTOP_VERSION = '0.8.0';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -144,6 +144,7 @@ const ALLOWED_ROUTE_PATTERNS = [
   { method: 'GET', re: /^\/api\/providers\/status$/ },
   { method: 'GET', re: /^\/api\/providers\/capabilities$/ },
   { method: 'GET', re: /^\/api\/providers\/config$/ },
+  { method: 'GET', re: /^\/api\/providers\/free-models(\?.*)?$/ },
   { method: 'POST', re: /^\/api\/providers\/configure$/ },
   { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/remove-key$/ },
   { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/discover$/ },

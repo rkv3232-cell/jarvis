@@ -47,6 +47,7 @@ class ProviderError(RuntimeError):
         provider_id: str,
         retryable: bool = False,
         status_code: Optional[int] = None,
+        retry_after_sec: Optional[float] = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -54,15 +55,19 @@ class ProviderError(RuntimeError):
         self.provider_id = provider_id
         self.retryable = retryable
         self.status_code = status_code
+        self.retry_after_sec = retry_after_sec
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "code": self.code.value,
             "provider_id": self.provider_id,
             "message": self.message,
             "retryable": self.retryable,
             "status_code": self.status_code,
         }
+        if self.retry_after_sec is not None:
+            out["retry_after_sec"] = self.retry_after_sec
+        return out
 
 
 @dataclass(frozen=True)

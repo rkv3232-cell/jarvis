@@ -64,11 +64,12 @@ from memory.preference_store import PreferenceStore
 from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.base import ProviderError, ProviderRequest
+from providers.free_model_router import classify_free_model, recommend_free_routes
 from providers.free_tier_policy import evaluate_model_eligibility
 from providers.provider_registry import ProviderRegistry
 from providers.secret_store import ProviderSecretStore
 
-CORE_VERSION = "0.7.2"
+CORE_VERSION = "0.8.0"
 
 
 class ProviderConfigureBody(BaseModel):
@@ -236,8 +237,8 @@ def create_app(
     tg_offsets = TelegramOffsetStore(runtime_dir / "telegram_offsets.db")
     tg_status = TelegramStatusStore(runtime_dir / "telegram_status.db")
     research_svc = research_service or ResearchService()
-    secret_store = ProviderSecretStore(runtime_dir)
-    providers = provider_registry or ProviderRegistry(secret_store=secret_store)
+    providers = provider_registry if provider_registry is not None else ProviderRegistry(secret_store=ProviderSecretStore(runtime_dir))
+    secret_store = providers.secret_store if providers.secret_store is not None else ProviderSecretStore(runtime_dir)
     dispatcher = CommandDispatcher()
     active_transport = remote_transport if remote_transport is not None else WebSocketRemoteTransport(dispatcher)
 
@@ -990,22 +991,22 @@ def create_app(
         )
         if not elig_ok:
             return JSONResponse(status_code=403, content={"ok": False, "error_code": elig_code, "message": elig_msg})
-        bud_ok, bud_msg = providers.budget.can_consume(estimated_tokens=16)
+        bud_ok, bud_msg = providers.budget.can_consume(estimated_tokens=192)
         if not bud_ok:
             return JSONResponse(status_code=429, content={"ok": False, "error_code": "BUDGET_EXHAUSTED", "message": bud_msg})
         if not prov.is_configured():
             return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": "MISSING_CREDENTIALS", "message": "API key configured nahi hai."})
         req = ProviderRequest(
             messages=[{"role": "user", "content": "Reply with exactly: OK"}],
-            max_tokens=16,
+            max_tokens=192,
             temperature=0.0,
-            timeout_sec=12.0,
+            timeout_sec=20.0,
             contains_private_context=False,
         )
         try:
             resp = await prov.generate(req)
             now_iso = datetime.now(timezone.utc).isoformat()
-            providers.budget.record(requests=1, tokens=max(0, resp.usage.total_tokens or 16))
+            providers.budget.record(requests=1, tokens=max(0, resp.usage.total_tokens or 192))
             secret_store.update_meta(
                 provider_id,
                 {"last_success_at": now_iso, "last_latency_ms": resp.latency_ms, "last_error_code": None},
@@ -1026,6 +1027,38 @@ def create_app(
             secret_store.update_meta(provider_id, {"last_error_code": exc.code.value})
             return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": exc.code.value, "message": exc.message})
 
+    _LIVE_FREE_MODEL_NOTES: dict[str, dict[str, str]] = {
+        "liquid/lfm-3-1.7b:free": {"status": "live_verified", "note": "Verified working default (cost=0). Needs max_tokens>=128 because reasoning_tokens consume short budgets."},
+        "nvidia/nemotron-3.5-lightning:free": {"status": "empty_on_low_budget", "note": "HTTP 200 (cost=0) but reasoning_tokens=160 consumed max_tokens=160 budget (finish_reason=length)."},
+        "recursive/flint-v1.1:free": {"status": "empty_on_low_budget", "note": "HTTP 200 (cost=0) but finish_reason=length at max_tokens=160 with empty visible text."},
+        "z-ai/glm-5.3:free": {"status": "rate_limited", "note": "Returned HTTP 429 during bounded probe."},
+        "google/gemma-4-26b-a4b-it:free": {"status": "rate_limited", "note": "Previously returned RATE_LIMITED during free-tier probe."},
+    }
+
+    @app.get("/api/providers/free-models", dependencies=[Depends(require_auth)])
+    async def providers_free_models(provider_id: str = Query(default="openrouter_cloud")) -> JSONResponse:
+        prov = providers.get_provider(provider_id)
+        if prov is None:
+            return JSONResponse(status_code=404, content={"ok": False, "error_code": "UNKNOWN_PROVIDER"})
+        meta_entry = secret_store.read_meta().get(provider_id) or {}
+        configured_default = str(meta_entry.get("model") or getattr(prov, "_default_model", "") or "liquid/lfm-3-1.7b:free")
+        if not prov.is_configured():
+            return JSONResponse(status_code=200, content={"ok": False, "error_code": "MISSING_CREDENTIALS", "configured_default": configured_default, "models": [], "routes": {}})
+        try:
+            if hasattr(prov, "discover_models_raw"):
+                raw_rows = await prov.discover_models_raw(timeout_sec=12.0)  # type: ignore[attr-defined]
+            else:
+                raw_rows = [{"id": mid, "pricing": {"prompt": "0", "completion": "0"}} for mid in await prov.discover_models(timeout_sec=12.0)]
+            eligible = []
+            for row in raw_rows:
+                info = classify_free_model(row, live_notes=_LIVE_FREE_MODEL_NOTES)
+                if info is not None:
+                    eligible.append(info)
+            rec = recommend_free_routes(eligible, configured_default=configured_default)
+            return JSONResponse(status_code=200, content={"ok": True, "provider_id": provider_id, "eligible_count": len(eligible), **rec})
+        except ProviderError as exc:
+            return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": exc.code.value, "message": exc.message, "configured_default": configured_default, "models": [], "routes": {}})
+
     @app.get("/api/capabilities/dashboard", dependencies=[Depends(require_auth)])
     async def capabilities_dashboard() -> dict[str, Any]:
         caps = providers.list_capabilities()
@@ -1043,7 +1076,7 @@ def create_app(
                 "id": "cloud_ai",
                 "name": "Cloud AI Providers",
                 "status": "Live verified" if live_ok else ("Configured" if live_cfg else ("Partially working" if qa_fix else "Blocked")),
-                "evidence_level": "LIVE_API" if live_ok else ("QA_FIXTURE" if qa_fix else "BLOCKED"),
+                "evidence_level": "LIVE_API" if live_ok else ("CONFIGURED" if live_cfg else ("QA_FIXTURE" if qa_fix else "BLOCKED")),
                 "detail": (
                     f"{len(live_ok)} live verified"
                     if live_ok
@@ -1063,7 +1096,7 @@ def create_app(
             {"id": "vision", "name": "Private Camera / Screen Vision", "status": "Blocked", "evidence_level": "POLICY_LOCK", "detail": "Private camera OFF; no silent screen uploads."},
             {"id": "telegram", "name": "Telegram Channel", "status": "Implemented" if not tg_st.get("polling_active") else "Live verified", "evidence_level": "MOCKED", "detail": f"state={tg_st.get('state', 'disabled')}, polling={bool(tg_st.get('polling_active'))}."},
             {"id": "external_adapters", "name": "External Agent Adapters", "status": "Partially working" if (hermes_inst or openclaw_inst) else "Not installed", "evidence_level": "STATIC_ONLY", "detail": f"hermes={hermes_inst}, openclaw={openclaw_inst} (adapter boundaries ready)."},
-            {"id": "avatar_3d", "name": "Original 3D Robot Renderer", "status": "Live verified", "evidence_level": "LIVE_E2E", "detail": "Three.js 0.188.0 procedural robot (97 meshes) + 2D Orb fallback."},
+            {"id": "avatar_3d", "name": "Original 3D Robot Renderer", "status": "Live verified", "evidence_level": "LIVE_E2E", "detail": "Three.js 0.188.0 refined procedural robot (persistent WebGL canvas) + 2D Orb fallback."},
             {"id": "desktop_companion", "name": "Floating Desktop Companion", "status": "Live verified", "evidence_level": "LIVE_E2E", "detail": "Frameless mini-robot, quick command, bounds clamp, click-through recovery."},
         ]
         return {

@@ -23,44 +23,45 @@ export interface RobotMaterialSet {
 
 export function createRobotMaterials(): RobotMaterialSet {
   const ceramic = new THREE.MeshPhysicalMaterial({
-    color: 0xf4f7fb,
-    roughness: 0.24,
+    color: 0xf6f9fd,
+    roughness: 0.19,
     metalness: 0.06,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.16,
+    clearcoat: 0.78,
+    clearcoatRoughness: 0.12,
+    reflectivity: 0.92,
   });
 
   const ceramicTrim = new THREE.MeshStandardMaterial({
-    color: 0xdce4ef,
-    roughness: 0.36,
-    metalness: 0.14,
+    color: 0xdbe5f1,
+    roughness: 0.30,
+    metalness: 0.18,
   });
 
   const graphite = new THREE.MeshStandardMaterial({
-    color: 0x222c3a,
-    roughness: 0.46,
-    metalness: 0.68,
+    color: 0x1f2937,
+    roughness: 0.40,
+    metalness: 0.72,
   });
 
   const titanium = new THREE.MeshStandardMaterial({
-    color: 0x7b8ea3,
-    roughness: 0.28,
-    metalness: 0.85,
+    color: 0x8ea3b9,
+    roughness: 0.22,
+    metalness: 0.90,
   });
 
   const bootMetal = new THREE.MeshStandardMaterial({
-    color: 0x1a2330,
-    roughness: 0.35,
-    metalness: 0.78,
+    color: 0x17202e,
+    roughness: 0.30,
+    metalness: 0.82,
   });
 
   const visorGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x060f1c,
-    roughness: 0.08,
-    metalness: 0.18,
+    color: 0x050d18,
+    roughness: 0.06,
+    metalness: 0.20,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    reflectivity: 0.9,
+    clearcoatRoughness: 0.04,
+    reflectivity: 0.98,
   });
 
   const eyeGlow = new THREE.MeshStandardMaterial({

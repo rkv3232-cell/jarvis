@@ -14,10 +14,17 @@ declare global {
       webglReady: boolean;
       meshCount: number;
       geometryCount: number;
+      contextCount: number;
       state: string;
       fps: number;
     };
   }
+}
+
+let _globalWebglContextsCreated = 0;
+
+interface Robot3DProps extends AvatarRendererProps {
+  active?: boolean;
 }
 
 /**
@@ -28,7 +35,8 @@ declare global {
  * - Full disposal of geometries, materials, textures, listeners, and WebGL context.
  * - Drag-to-rotate inspection, cursor eye tracking, click to focus input, double-click wave.
  */
-export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
+export const Robot3DRenderer: React.FC<Robot3DProps> = ({
+  active = true,
   state,
   caption,
   lowResourceMode,
@@ -50,7 +58,8 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
   const [zoomed, setZoomed] = useState(false);
   const stateCtrlRef = useRef(new AvatarStateController());
   const userYawRef = useRef(0);
-  const zoomTargetRef = useRef(4.15);
+  const zoomTargetRef = useRef(3.85);
+  const snapZoomRef = useRef<(() => void) | null>(null);
   const cursorRef = useRef({ x: 0, y: 0 });
   const dragRef = useRef<{ active: boolean; startX: number; startYaw: number; moved: boolean }>({
     active: false,
@@ -60,6 +69,7 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
   });
 
   const liveRef = useRef({
+    active,
     state,
     lowResourceMode,
     reducedMotion,
@@ -73,6 +83,7 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
     onFpsSample,
   });
   liveRef.current = {
+    active,
     state,
     lowResourceMode,
     reducedMotion,
@@ -116,9 +127,10 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
       return;
     }
 
+    _globalWebglContextsCreated += 1;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.1;
     renderer.setClearColor(0x000000, 0);
 
     const canvas = renderer.domElement;
@@ -129,9 +141,9 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
     mount.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 30);
-    camera.position.set(0, 1.38, 4.15);
-    camera.lookAt(0, 1.24, 0);
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 30);
+    camera.position.set(0, 1.24, 3.85);
+    camera.lookAt(0, 1.10, 0);
 
     const lighting = createRobotLighting();
     lighting.applyTheme(liveRef.current.theme);
@@ -172,12 +184,13 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
     let lastTheme = liveRef.current.theme;
     let prevBaseState = liveRef.current.state;
 
-    // Expose safe non-sensitive geometry/FPS diagnostics for automated E2E
+    // Expose safe non-sensitive geometry/FPS/context diagnostics for automated E2E & soak verification
     window.__jarvisAvatarDebug = {
       renderer: 'robot-3d',
       webglReady: true,
       meshCount: rig.meshCount,
       geometryCount: rig.geometryCount,
+      contextCount: _globalWebglContextsCreated,
       state: liveRef.current.state,
       fps: 0,
     };
@@ -187,6 +200,7 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
       rafId = requestAnimationFrame(tick);
 
       const cur = liveRef.current;
+      if (!cur.active) return;
       if (cur.theme !== lastTheme) {
         lastTheme = cur.theme;
         lighting.applyTheme(cur.theme);
@@ -215,10 +229,11 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
       lastDrawMs = nowMs;
       simTime += cur.reducedMotion ? 0 : dtSec;
 
-      // Smooth camera zoom (normal full-body vs close-up inspection)
-      camera.position.z = THREE.MathUtils.lerp(camera.position.z, zoomTargetRef.current, 1 - Math.exp(-8 * dtSec));
-      const lookY = THREE.MathUtils.lerp(1.24, 1.88, THREE.MathUtils.clamp((4.15 - camera.position.z) / 2.2, 0, 1));
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, THREE.MathUtils.lerp(1.38, 1.98, THREE.MathUtils.clamp((4.15 - camera.position.z) / 2.2, 0, 1)), 1 - Math.exp(-8 * dtSec));
+      // Smooth camera zoom (normal full-body vs close-up head/face inspection)
+      camera.position.z = THREE.MathUtils.lerp(camera.position.z, zoomTargetRef.current, 1 - Math.exp(-16 * dtSec));
+      const zoomFrac = THREE.MathUtils.clamp((3.85 - camera.position.z) / 1.9, 0, 1);
+      const lookY = THREE.MathUtils.lerp(1.10, 1.80, zoomFrac);
+      camera.position.y = THREE.MathUtils.lerp(camera.position.y, THREE.MathUtils.lerp(1.24, 1.86, zoomFrac), 1 - Math.exp(-16 * dtSec));
       camera.lookAt(0, lookY, 0);
 
       animator.update(rig, {
@@ -250,6 +265,9 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
       } else if (window.__jarvisAvatarDebug) {
         window.__jarvisAvatarDebug.state = resolved.state;
       }
+      if (window.__jarvisAvatarDebug) {
+        (window.__jarvisAvatarDebug as Record<string, unknown>).cameraZ = Number(camera.position.z.toFixed(2));
+      }
     };
 
     // Draw initial frame synchronously so first screenshot/paint is never blank
@@ -269,7 +287,20 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
     renderer.render(scene, camera);
     rafId = requestAnimationFrame(tick);
 
+    snapZoomRef.current = () => {
+      if (disposed) return;
+      camera.position.z = zoomTargetRef.current;
+      const zf = THREE.MathUtils.clamp((3.85 - camera.position.z) / 1.9, 0, 1);
+      camera.position.y = THREE.MathUtils.lerp(1.24, 1.86, zf);
+      camera.lookAt(0, THREE.MathUtils.lerp(1.10, 1.80, zf), 0);
+      if (window.__jarvisAvatarDebug) {
+        (window.__jarvisAvatarDebug as Record<string, unknown>).cameraZ = Number(camera.position.z.toFixed(2));
+      }
+      renderer.render(scene, camera);
+    };
+
     return () => {
+      snapZoomRef.current = null;
       disposed = true;
       cancelAnimationFrame(rafId);
       ro.disconnect();
@@ -277,6 +308,7 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
       lighting.dispose();
       rig.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       if (canvas.parentElement === mount) mount.removeChild(canvas);
       if (window.__jarvisAvatarDebug?.renderer === 'robot-3d') {
         window.__jarvisAvatarDebug.webglReady = false;
@@ -312,14 +344,16 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
     e.stopPropagation();
     const next = !zoomed;
     setZoomed(next);
-    zoomTargetRef.current = next ? 2.1 : 4.15;
+    zoomTargetRef.current = next ? 1.95 : 3.85;
+    snapZoomRef.current?.();
   };
 
   const resetView = (e: React.MouseEvent) => {
     e.stopPropagation();
     userYawRef.current = 0;
-    zoomTargetRef.current = 4.15;
+    zoomTargetRef.current = 3.85;
     setZoomed(false);
+    snapZoomRef.current?.();
   };
 
   return (
@@ -327,6 +361,7 @@ export const Robot3DRenderer: React.FC<AvatarRendererProps> = ({
       className={`orb-container robot-stage ${hovering ? 'robot-hover' : ''}`}
       data-avatar-renderer="robot-3d"
       data-avatar-state={state}
+      style={active ? undefined : { display: 'none' }}
     >
       <div
         ref={mountRef}

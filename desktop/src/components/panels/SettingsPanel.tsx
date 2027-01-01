@@ -241,7 +241,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="card">
           <strong>Keyboard Shortcuts (Window-Scoped)</strong>
           <div className="muted mono">Enter → Send | Shift+Enter → Newline</div>
-          <div className="muted mono">Ctrl+1..5 → Switch Tabs</div>
+          <div className="muted mono">Ctrl+1..6 → Switch Tabs (6 = HUD)</div>
           <div className="muted mono">Esc → Return to Normal HUD</div>
         </div>
       </div>

@@ -9,7 +9,7 @@ export type OrbState =
 
 export type TargetDevice = 'AUTO' | 'LAPTOP' | 'PC' | 'MOBILE';
 export type DisplayMode = 'hud' | 'focus' | 'cockpit' | 'minimal' | 'conversation' | 'companion';
-export type ActiveTab = 'chat' | 'tasks' | 'memory' | 'skills' | 'settings';
+export type ActiveTab = 'hud' | 'chat' | 'tasks' | 'memory' | 'skills' | 'settings';
 export type RendererPreference = 'auto' | 'robot-3d' | 'canvas-orb-2d';
 
 export interface DesktopPrefs {
@@ -234,6 +234,32 @@ export interface CapabilityDashboardRow {
 export interface CapabilityDashboardResponse {
   checked_at: string;
   capabilities: CapabilityDashboardRow[];
+}
+
+export interface FreeModelEntry {
+  model_id: string;
+  name: string;
+  context_length: number;
+  modality: string;
+  streaming: boolean;
+  supports_vision: boolean;
+  supports_audio: boolean;
+  verified_status: string;
+  categories: string[];
+  notes: string;
+}
+
+export interface FreeModelsResponse {
+  ok: boolean;
+  provider_id?: string;
+  eligible_count?: number;
+  configured_default?: string;
+  default_changed?: boolean;
+  paid_fallback?: boolean;
+  routes?: Record<string, string[]>;
+  models: FreeModelEntry[];
+  error_code?: string;
+  message?: string;
 }
 
 export interface MemorySearchItem {

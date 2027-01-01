@@ -99,7 +99,7 @@ def route_user_message(text: str, *, has_document: bool = False) -> IntentRoute:
             is_pc_truth_check=True,
         )
 
-    if re.search(r"(?i)(isko\s+aur\s+short|isko\s+short|short\s+mein|in\s+short|aur\s+short\s+karo|make\s+it\s+shorter|pichhle\s+answer\s+ko\s+short|short\s+karo)", raw):
+    if re.search(r"(?i)(isko\s+aur\s+short|isko\s+short|ise\s+short|aur\s+short\s+karo|make\s+it\s+shorter|pichhle\s+answer\s+ko\s+short|short\s+karo)", raw):
         return IntentRoute(
             category=RouteCategory.CHAT,
             reason="shorten_last_reply",

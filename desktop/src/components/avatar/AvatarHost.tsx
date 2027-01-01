@@ -1,4 +1,4 @@
-import React, { Component, Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { chooseAvatarRenderer, detectWebGLSupport } from './AvatarPerformanceManager';
 import { CanvasOrbRenderer } from './CanvasOrbRenderer';
 import type { AvatarRendererPreference, AvatarRendererProps } from './types';
@@ -35,8 +35,11 @@ interface AvatarHostProps extends AvatarRendererProps {
 
 /**
  * Single authoritative AvatarRenderer entry point for J.A.R.V.I.S 08.
- * Seamlessly switches between Original 3D Robot (WebGL) and lightweight 2D Canvas Orb,
- * with automatic error boundary + WebGL context-loss fallback so the app is never blank.
+ *
+ * GPU memory fix (v0.8.0):
+ * - Once the 3D WebGL robot is mounted, switching to 2D Canvas Orb hides & pauses it (0 FPS)
+ *   instead of destroying & recreating Chromium ANGLE/WebGL contexts on every toggle!
+ * - Real unmount or WebGL context loss still disposes + calls forceContextLoss() cleanly.
  */
 export const AvatarHost: React.FC<AvatarHostProps> = ({
   rendererPreference = 'auto',
@@ -45,9 +48,9 @@ export const AvatarHost: React.FC<AvatarHostProps> = ({
   ...props
 }) => {
   const [webglFailedReason, setWebglFailedReason] = useState<string | null>(null);
+  const hasMounted3DRef = useRef(false);
   const probe = useMemo(() => detectWebGLSupport(), []);
 
-  // Reset transient WebGL failure flag if user explicitly switches preference away and back
   useEffect(() => {
     if (rendererPreference === 'canvas-orb-2d') {
       setWebglFailedReason(null);
@@ -62,28 +65,42 @@ export const AvatarHost: React.FC<AvatarHostProps> = ({
     softwareRenderer: probe.softwareRenderer,
   });
 
+  const is3DActive = choice.renderer === 'robot-3d';
+  if (is3DActive && !webglFailedReason) {
+    hasMounted3DRef.current = true;
+  }
+
   const handleFallback = (reason: string) => {
+    hasMounted3DRef.current = false;
     setWebglFailedReason(reason);
     onWebGLFallback?.(reason);
   };
 
-  const fallbackNode = (
+  const orbNode = (
     <CanvasOrbRenderer lowResourceMode={lowResourceMode} {...props} />
   );
 
-  if (choice.renderer === 'robot-3d') {
-    return (
-      <AvatarErrorBoundary onError={handleFallback} fallback={fallbackNode}>
-        <Suspense fallback={fallbackNode}>
+  // Keep 3D renderer alive (hidden + paused) after first mount unless WebGL failed,
+  // eliminating Chromium gpu-process growth across repeated 3D <-> 2D toggles!
+  const keep3DMounted = hasMounted3DRef.current && !webglFailedReason;
+
+  if (!keep3DMounted) {
+    return orbNode;
+  }
+
+  return (
+    <>
+      <AvatarErrorBoundary onError={handleFallback} fallback={is3DActive ? orbNode : null}>
+        <Suspense fallback={is3DActive ? orbNode : null}>
           <LazyRobot3DRenderer
+            active={is3DActive}
             lowResourceMode={lowResourceMode}
             onWebGLFallback={handleFallback}
             {...props}
           />
         </Suspense>
       </AvatarErrorBoundary>
-    );
-  }
-
-  return fallbackNode;
+      {!is3DActive && orbNode}
+    </>
+  );
 };

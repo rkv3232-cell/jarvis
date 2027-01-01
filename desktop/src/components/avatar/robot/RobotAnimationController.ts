@@ -48,8 +48,8 @@ export class RobotAnimationController {
     const { body, head, arms, legs, materials } = rig;
     const { eyes, mouthSegments } = head.face;
 
-    // 1. Default target pose (friendly balanced neutral stance)
-    let torsoPosY = 1.03;
+    // 1. Default target pose (friendly balanced neutral stance — compact torso sits at y=0.94)
+    let torsoPosY = 0.94;
     let torsoRotX = 0;
     let torsoRotY = 0;
     let torsoRotZ = 0;
@@ -66,7 +66,7 @@ export class RobotAnimationController {
     let lWristZ = 0;
     let lBrowRot = 0;
     let rBrowRot = 0;
-    let browY = 0.132;
+    let browY = 0.156;
     let coreSpeed = 0.55;
     let coreIntensity = 1.85;
     let eyeIntensity = 1.75;
@@ -96,77 +96,78 @@ export class RobotAnimationController {
       }
 
       case 'idle': {
-        torsoPosY = 1.03 + breath;
-        torsoRotX = breath * 0.4;
-        headRotY = Math.sin(t * 0.45) * 0.06;
-        headRotX = Math.sin(t * 0.35) * 0.025;
-        lShZ = -0.10 + breath * 0.7;
-        rShZ = 0.10 - breath * 0.7;
+        torsoPosY = 0.94 + breath;
+        torsoRotX = breath * 0.45;
+        headRotY = Math.sin(t * 0.48) * 0.075;
+        headRotX = Math.sin(t * 0.36) * 0.03;
+        headRotZ = Math.sin(t * 0.27) * 0.035;
+        lShZ = -0.11 + breath * 0.8;
+        rShZ = 0.11 - breath * 0.8;
         break;
       }
 
       case 'attention': {
-        torsoPosY = 1.035 + breath;
-        torsoRotX = -0.03;
-        headRotX = -0.04;
-        headRotY = inp.cursorX * 0.18;
-        eyeIntensity = 2.15;
-        coreIntensity = 2.25;
-        browY = 0.12;
-        coreSpeed = 1.25;
+        torsoPosY = 0.945 + breath;
+        torsoRotX = -0.035;
+        headRotX = -0.05;
+        headRotY = inp.cursorX * 0.2;
+        headRotZ = -inp.cursorX * 0.04;
+        eyeIntensity = 2.2;
+        coreIntensity = 2.3;
+        browY = 0.162;
+        coreSpeed = 1.35;
         break;
       }
 
       case 'listening': {
-        torsoPosY = 1.03 + breath;
-        torsoRotX = -0.04;
-        headRotZ = 0.11;
-        headRotX = -0.03;
-        eyeIntensity = inp.micActive ? 2.2 : 1.75;
-        coreIntensity = inp.micActive ? 2.3 + Math.sin(t * 6.5) * 0.4 : 1.85;
-        coreSpeed = inp.micActive ? 2.1 : 0.8;
+        torsoPosY = 0.94 + breath;
+        torsoRotX = -0.045;
+        headRotZ = 0.13;
+        headRotX = -0.035;
+        eyeIntensity = inp.micActive ? 2.25 : 1.85;
+        coreIntensity = inp.micActive ? 2.35 + Math.sin(t * 6.5) * 0.4 : 1.95;
+        coreSpeed = inp.micActive ? 2.2 : 0.9;
         targetAccent = inp.micActive ? COLORS.emeraldBright : COLORS.cyanSoft;
         break;
       }
 
       case 'thinking': {
-        torsoPosY = 1.03 + breath * 0.7;
-        torsoRotY = -0.06;
-        headRotX = -0.10;
-        headRotY = 0.12 + Math.sin(t * 1.1) * 0.05;
-        headRotZ = -0.06;
-        // Classic thoughtful hand-near-chin pose
-        rShX = -0.95;
+        torsoPosY = 0.94 + breath * 0.7;
+        torsoRotY = -0.07;
+        headRotX = -0.11;
+        headRotY = 0.13 + Math.sin(t * 1.15) * 0.06;
+        headRotZ = -0.08;
+        rShX = -0.98;
         rShZ = -0.18;
-        rElX = -1.25;
-        rWristZ = 0.15;
+        rElX = -1.28;
+        rWristZ = 0.16 + Math.sin(t * 2.2) * 0.06;
         lShZ = -0.14;
         lElX = -0.45;
-        lBrowRot = 0.12;
-        rBrowRot = -0.08;
-        coreSpeed = 2.4;
-        coreIntensity = 2.0 + Math.sin(t * 4.2) * 0.35;
+        lBrowRot = 0.14;
+        rBrowRot = -0.09;
+        coreSpeed = 2.6;
+        coreIntensity = 2.05 + Math.sin(t * 4.2) * 0.35;
         targetAccent = COLORS.cyanSoft;
         break;
       }
 
       case 'streaming': {
-        torsoPosY = 1.03 + breath;
-        torsoRotX = -0.02;
+        torsoPosY = 0.94 + breath;
+        torsoRotX = -0.025;
         headRotX = Math.sin(t * 3.0) * 0.035;
-        headRotY = Math.sin(t * 1.4) * 0.07;
-        rShX = -0.35;
-        rElX = -0.72 + Math.sin(t * 4.0) * 0.1;
-        lShX = -0.18;
-        lElX = -0.42;
-        coreSpeed = 3.1;
-        coreIntensity = 2.35 + Math.sin(t * 8.0) * 0.45;
-        eyeIntensity = 2.05;
+        headRotY = Math.sin(t * 1.4) * 0.075;
+        rShX = -0.36;
+        rElX = -0.74 + Math.sin(t * 4.0) * 0.1;
+        lShX = -0.2;
+        lElX = -0.44;
+        coreSpeed = 3.3;
+        coreIntensity = 2.4 + Math.sin(t * 8.0) * 0.45;
+        eyeIntensity = 2.1;
         break;
       }
 
       case 'speaking': {
-        torsoPosY = 1.03 + breath;
+        torsoPosY = 0.94 + breath;
         headRotX = Math.sin(t * 2.5) * 0.04;
         rShX = -0.32;
         rElX = -0.68 + Math.sin(t * 3.5) * 0.08;
@@ -179,7 +180,7 @@ export class RobotAnimationController {
 
       case 'executing': {
         const prog = THREE.MathUtils.clamp(inp.taskProgressPct / 100, 0, 1);
-        torsoPosY = 1.02 + breath * 0.5;
+        torsoPosY = 0.93 + breath * 0.5;
         torsoRotX = 0.05;
         headRotX = 0.04;
         lShX = -0.55;
@@ -188,23 +189,22 @@ export class RobotAnimationController {
         rElX = -0.88 + Math.cos(t * 3.8) * 0.1;
         lBrowRot = -0.1;
         rBrowRot = 0.1;
-        coreSpeed = 3.6;
+        coreSpeed = 3.8;
         coreIntensity = 2.0 + prog * 1.0 + Math.sin(t * 5.0) * 0.25;
         targetAccent = COLORS.cyan;
         break;
       }
 
       case 'waiting_approval': {
-        torsoPosY = 1.03 + breath;
+        torsoPosY = 0.94 + breath;
         headRotZ = -0.07;
         headRotX = -0.04;
-        // Expectant open palm gesture
         rShX = -0.78;
         rShZ = 0.35;
         rElX = -0.62;
         rWristZ = -0.25;
         lShZ = -0.12;
-        browY = 0.122;
+        browY = 0.158;
         coreSpeed = 1.2;
         coreIntensity = 1.85 + Math.sin(t * 3.0) * 0.3;
         targetAccent = COLORS.amberSoft;
@@ -212,20 +212,19 @@ export class RobotAnimationController {
       }
 
       case 'success': {
-        // Short happy nod + emerald confirmation accent (triggered ONLY by verified completion!)
-        torsoPosY = 1.045 + Math.sin(Math.min(se, 0.8) * Math.PI * 2) * 0.015;
-        headRotX = Math.sin(Math.min(se, 1.2) * Math.PI * 2.5) * 0.12;
-        rShX = -0.35;
-        rShZ = 0.52;
-        rElX = -0.95;
-        lShX = -0.25;
-        lShZ = -0.35;
-        lElX = -0.7;
-        eyeScaleY = 0.78;
-        browY = 0.125;
-        coreSpeed = 1.8;
-        coreIntensity = 2.6;
-        eyeIntensity = 2.15;
+        torsoPosY = 0.955 + Math.sin(Math.min(se, 0.8) * Math.PI * 2) * 0.018;
+        headRotX = Math.sin(Math.min(se, 1.2) * Math.PI * 2.5) * 0.13;
+        rShX = -0.38;
+        rShZ = 0.58;
+        rElX = -1.0;
+        lShX = -0.28;
+        lShZ = -0.38;
+        lElX = -0.74;
+        eyeScaleY = 0.74;
+        browY = 0.160;
+        coreSpeed = 2.0;
+        coreIntensity = 2.65;
+        eyeIntensity = 2.2;
         targetAccent = COLORS.emerald;
         break;
       }
@@ -233,21 +232,20 @@ export class RobotAnimationController {
       case 'response_ready':
       case 'document_answer_ready':
       case 'task_accepted': {
-        // Calm friendly acknowledgment — cyan ONLY (NEVER emerald VERIFIED_COMPLETE!)
-        torsoPosY = 1.035 + breath;
-        headRotX = Math.sin(Math.min(se, 0.8) * Math.PI * 1.5) * 0.04;
-        eyeIntensity = 1.95;
-        coreIntensity = 2.05;
-        coreSpeed = 1.0;
+        torsoPosY = 0.945 + breath;
+        headRotX = Math.sin(Math.min(se, 0.8) * Math.PI * 1.5) * 0.045;
+        eyeIntensity = 2.0;
+        coreIntensity = 2.1;
+        coreSpeed = 1.05;
         targetAccent = COLORS.cyanSoft;
         break;
       }
 
       case 'verifying': {
-        torsoPosY = 1.03 + breath;
+        torsoPosY = 0.94 + breath;
         headRotX = -0.04;
-        coreSpeed = 2.8;
-        coreIntensity = 2.15;
+        coreSpeed = 2.9;
+        coreIntensity = 2.2;
         targetAccent = COLORS.cyan;
         break;
       }
@@ -257,16 +255,17 @@ export class RobotAnimationController {
       case 'unverified':
       case 'provider_unavailable':
       case 'error': {
-        // Calm concerned expression — NO dramatic flashing
-        torsoPosY = 1.015;
-        torsoRotX = 0.04;
-        headRotX = 0.09;
-        headRotZ = -0.05;
-        lBrowRot = 0.18;
-        rBrowRot = -0.18;
-        browY = 0.102;
-        lShZ = -0.08;
-        rShZ = 0.08;
+        torsoPosY = 0.925;
+        torsoRotX = 0.045;
+        headRotX = 0.10;
+        headRotZ = -0.06;
+        lBrowRot = 0.19;
+        rBrowRot = -0.19;
+        browY = 0.138;
+        lShZ = -0.18;
+        rShZ = 0.18;
+        lElX = -0.35;
+        rElX = -0.35;
         coreSpeed = 0.35;
         coreIntensity = 1.35;
         eyeIntensity = 1.45;
@@ -275,7 +274,7 @@ export class RobotAnimationController {
       }
 
       case 'offline': {
-        torsoPosY = 1.00;
+        torsoPosY = 0.915;
         torsoRotX = 0.09;
         headRotX = 0.22;
         lidCloseBase = 0.45;
@@ -287,7 +286,7 @@ export class RobotAnimationController {
       }
 
       case 'sleeping': {
-        torsoPosY = 0.99;
+        torsoPosY = 0.905;
         torsoRotX = 0.08;
         headRotX = 0.26;
         lidCloseBase = 0.92;
@@ -405,8 +404,9 @@ export class RobotAnimationController {
       mouthSegments[i].scale.y = damp(mouthSegments[i].scale.y, sy, 14, dt);
     }
 
-    // Chest energy core rotation + synchronized material accents
+    // Chest energy core dual counter-rotating rings + synchronized material accents
     body.core.innerRing.rotation.z += dt * coreSpeed;
+    body.core.outerRing.rotation.z -= dt * coreSpeed * 0.55;
 
     this.tmpColor.copy(targetAccent);
     const colLerp = 1 - Math.exp(-6.0 * dt);

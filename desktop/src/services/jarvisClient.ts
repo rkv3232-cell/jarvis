@@ -8,6 +8,7 @@ import type {
   DesktopPrefs,
   DeviceItem,
   DocumentQAResult,
+  FreeModelsResponse,
   HealthInfo,
   MemorySearchItem,
   ProviderCapItem,
@@ -26,7 +27,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.7.2',
+  desktopVersion: '0.8.0',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -196,6 +197,8 @@ export const jarvisClient = {
   testProviderGeneration: (providerId: string) =>
     callApi<{ ok: boolean; provider_id: string; model?: string; source_kind?: string; latency_ms?: number; last_success_at?: string; sample_reply?: string; error_code?: string; message?: string }>('POST', `/api/providers/${encodeURIComponent(providerId)}/test-generation`),
   capabilitiesDashboard: () => callApi<CapabilityDashboardResponse>('GET', '/api/capabilities/dashboard'),
+  freeModels: (providerId = 'openrouter_cloud') =>
+    callApi<FreeModelsResponse>('GET', `/api/providers/free-models?provider_id=${encodeURIComponent(providerId)}`),
   channelsStatus: () => callApi<{ channels: Array<Record<string, unknown>> }>('GET', '/api/channels/status'),
   adaptersStatus: () => callApi<Record<string, unknown>>('GET', '/api/adapters/status'),
   schedulerStatus: () => callApi<Record<string, unknown>>('GET', '/api/scheduler/status'),

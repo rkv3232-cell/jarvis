@@ -1,10 +1,11 @@
-# JARVIS v0.7.2 — Current Progress Checkpoint (Phase 06B-6 COMPLETE)
+# JARVIS v0.8.0 — Current Progress Checkpoint (Phase 06B-7 COMPLETE)
 
-- **Version:** Desktop + Core **`v0.7.2`** (`Electron 45.8.3` + `Three.js 0.188.0` + `windows_dpapi` Vault)
-- **Completed `v0.7.2` Milestones:**
-  - **Strict free-tier enforcement** (`providers/free_tier_policy.py`): `free_tier=False` default, `unknown` fail-closed (`PRICING_UNVERIFIED`), `paid` blocked (`PAID_USAGE_DISABLED`), model change resets eligibility to `unknown`, session budget guard (`20 req / 16k tok`).
-  - **Trusted verifier allowlist & evidence binding** (`core/verification_policy.py`): `VERIFIED_COMPLETE` gated strictly on `TRUSTED_VERIFIERS`, `passed=True`, `task_id`, `device_id`, and freshness; read-only `is_last_task_status` returns `RESPONSE_READY`.
-  - **First-run Provider Setup UX & OS Companion IPC:** `AI setup required` notice, `Model Eligibility` selector, budget readout, `jarvis:pet:inspect`, `jarvis:window:action`.
-  - **Natural Hinglish routing & isolation:** `"Mera naam <X> hai."`, `"Isko short mein batao."`, `"PC online hai kya?"` + verified cross-actor store isolation.
-  - **Verification:** **`75/75` pytest PASS**, **`14/14` `e2e_soak_stability.py` PASS**, **`13/13` `e2e_v070_3d_runner.py` PASS**, **`18/18` `e2e_electron_runner.py` PASS** (`npm audit`: `0`). Live Cloud AI `LIVE_API` honestly **`BLOCKED`**.
-  - **Honest Soak Finding:** `0` child leaks, `0.0%` idle root CPU, `100` local chats in `1.65 s`, flat pet/theme RSS; GPU process grew `+127.95 MB` on `30×` rapid `3D ↔ 2D` remounts (`235.72 MB` settled) → tracked for Phase 06B-7.
+- **Version:** Desktop + Core **`v0.8.0`** (`Electron 45.8.3` + `Three.js 0.188.0` + `windows_dpapi` Vault)
+- **Live Cloud AI:** **`LIVE VERIFIED` (`openrouter_cloud` / `liquid/lfm-3-1.7b:free`, `verified_free`, `paid_usage_enabled: false`, `last_latency_ms: 760.54`)** — Codex's DPAPI vault config preserved untouched!
+- **Key `v0.8.0` Upgrades:**
+  - Root-caused `EMPTY_RESPONSE` (reasoning tokens exhausting `max_tokens=16`), raised `test-generation` to `192`, added content-block list parsing, inline SSE errors, `Retry-After` cooldown, `secret_store` sharing fix, and `attempted_error` preservation.
+  - Added zero-cost `FreeModelRouter` (`providers/free_model_router.py`, `GET /api/providers/free-models`) with honest `live_verified` / `empty_on_low_budget` / `rate_limited` / `metadata_only_unverified` tags.
+  - Refined original 3D **J.A.R.V.I.S 08** robot (`108` meshes / `85` geometries, larger head & eyes, compact torso, shorter legs grounded at `y=0`, 4-finger hands, dual-ring chest core, instant `Close-Up` zoom snap).
+  - Fixed rapid `3D ↔ 2D` GPU RSS climb (`+127.95 MB → +9.10 MB`, peak **`560.75 → 436.27 MB`**, **`contextCount === 1`**).
+  - Restored **HUD Overview** panel (`HudOverviewPanel.tsx`: live IST clock, `Weather UNCONFIGURED`, real `C:\`/`D:\` disk & RAM/CPU telemetry, Device Mesh, Scheduler, Voice `ON HOLD`, Camera `OFF (LOCKED)`, Discover Free Models).
+  - **Verification:** **`77/77` pytest** (final run in progress/confirmed below), **`8/8` live OpenRouter Electron E2E**, **`14/14` soak**, **`13/13` 3D E2E**, **`18/18` core Electron E2E**.

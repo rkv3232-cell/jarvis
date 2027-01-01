@@ -67,13 +67,15 @@ class ProviderCircuitTracker:
         error_code: str,
         *,
         now: Optional[datetime] = None,
+        retry_after_sec: Optional[float] = None,
     ) -> None:
         current = now or datetime.now(timezone.utc)
         st = self._state(provider_id)
         st.consecutive_failures += 1
         st.last_error_code = error_code
         if error_code == "RATE_LIMITED":
-            st.cooldown_until = current + timedelta(seconds=self.rate_limit_cooldown_sec)
+            wait_s = max(self.rate_limit_cooldown_sec, float(retry_after_sec)) if retry_after_sec else self.rate_limit_cooldown_sec
+            st.cooldown_until = current + timedelta(seconds=min(wait_s, 300.0))
         if st.consecutive_failures >= self.failure_threshold or st.circuit == CircuitState.HALF_OPEN:
             st.circuit = CircuitState.OPEN
             st.cooldown_until = current + timedelta(seconds=self.cooldown_sec)
