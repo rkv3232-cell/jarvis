@@ -234,6 +234,7 @@ class ProviderRegistry:
             max_tokens=request.max_tokens,
             timeout_sec=request.timeout_sec,
             contains_private_context=request.contains_private_context,
+            disable_reasoning=request.disable_reasoning,
             cancel_event=request.cancel_event,
         )
 

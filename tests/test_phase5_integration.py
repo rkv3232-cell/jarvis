@@ -493,7 +493,7 @@ def test_unified_workflows_a_c_f(tmp_path: Path) -> None:
         )
         headers = {"Authorization": "Bearer tok-wf"}
         with TestClient(app) as client:
-            assert client.get("/api/version").json()["version"] == "0.8.0"
+            assert client.get("/api/version").json()["version"] == "0.9.0"
 
             # Workflow A: RAM report
             ram = client.post("/api/commands", json={"text": "RAM kitni use ho rahi hai?"}, headers=headers).json()

@@ -3,7 +3,8 @@ import { jarvisClient } from '../../services/jarvisClient';
 import type {
   DesktopMeta,
   DeviceItem,
-  FreeModelsResponse,
+  ModelRegistryResponse,
+  PrivacyMode,
   ProviderCapItem,
   TaskItem,
 } from '../../types';
@@ -11,35 +12,33 @@ import type {
 interface HudOverviewPanelProps {
   meta: DesktopMeta;
   connected: boolean;
+  privacyMode: PrivacyMode;
+  manualModel: string;
   telemetryRaw: Record<string, Record<string, number>> | null;
   devices: DeviceItem[];
   tasks: TaskItem[];
   providers: ProviderCapItem[];
   schedulerInfo: Record<string, unknown> | null;
+  onChangeManualModel: (modelId: string) => void;
   onRefresh: () => Promise<void>;
   onOpenConfig: () => void;
   onEmergencyStop: () => Promise<void>;
 }
 
 /**
- * Restored J.A.R.V.I.S 08 HUD Overview Panel (v0.8.0).
- *
- * Truthful single-column cards:
- * - Local IST time live; Weather explicitly UNCONFIGURED (never fabricated!).
- * - Real CPU/RAM/Disk/Battery telemetry from `/api/system/status`.
- * - Real Device Mesh, Scheduler Worker, and Task progress counts.
- * - Private Camera OFF, Screen Vision continuous capture OFF (consent-locked).
- * - Voice ON HOLD / micActive=false (no fake listening).
- * - Zero-cost Free-Model Router discovery via `/api/providers/free-models`.
+ * Restored J.A.R.V.I.S 08 HUD Overview Panel with Model Intelligence (v0.9.0).
  */
 export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
   meta,
   connected,
+  privacyMode,
+  manualModel,
   telemetryRaw,
   devices,
   tasks,
   providers,
   schedulerInfo,
+  onChangeManualModel,
   onRefresh,
   onOpenConfig,
   onEmergencyStop,
@@ -48,8 +47,7 @@ export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
   const [dateText, setDateText] = useState(() =>
     new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }),
   );
-  const [freeModels, setFreeModels] = useState<FreeModelsResponse | null>(null);
-  const [loadingFree, setLoadingFree] = useState(false);
+  const [registry, setRegistry] = useState<ModelRegistryResponse | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -60,15 +58,12 @@ export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
     return () => clearInterval(id);
   }, []);
 
-  const loadFreeModels = async () => {
-    setLoadingFree(true);
-    try {
-      const r = await jarvisClient.freeModels('openrouter_cloud');
-      if (r.ok && r.data) setFreeModels(r.data);
-    } finally {
-      setLoadingFree(false);
-    }
-  };
+  useEffect(() => {
+    if (!connected) return;
+    void jarvisClient.modelRegistry().then((r) => {
+      if (r.ok && r.data) setRegistry(r.data);
+    });
+  }, [connected]);
 
   const cpuPct = telemetryRaw?.cpu?.cpu_percent;
   const ramPct = telemetryRaw?.ram?.ram_percent;
@@ -94,16 +89,78 @@ export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
       p.model_eligibility === 'verified_free',
   );
 
+  const selectedModel = manualModel.trim() || registry?.configured_default_model || primaryLive?.model || 'none';
+  const routingModeLabel = manualModel.trim() ? 'MANUAL' : 'AUTO';
+
   return (
     <>
       <div className="panel-header">
-        <span className="panel-title">HUD Overview</span>
-        <button type="button" className="btn" onClick={() => void onRefresh()}>
+        <span className="panel-title">HUD &amp; Model Intelligence</span>
+        <button type="button" className="btn btn-xs" onClick={() => void onRefresh()}>
           Refresh
         </button>
       </div>
 
       <div className="panel-scroll" data-testid="hud-overview-panel">
+        <div className="card" data-testid="model-intelligence-card">
+          <div className="card-row">
+            <strong>Model Intelligence</strong>
+            <div className="toolbar-group">
+              <span className={`pill mono ${privacyMode === 'cloud_chat' ? 'pill-ok' : 'pill-warn'}`}>
+                {privacyMode.toUpperCase()}
+              </span>
+              <span className="pill mono">{routingModeLabel}</span>
+            </div>
+          </div>
+
+          <div className="card-row muted mono">
+            <span>Provider</span>
+            <span>{primaryLive ? primaryLive.provider_id : 'unconfigured'}</span>
+          </div>
+          <div className="card-row muted mono">
+            <span>Selected Model</span>
+            <span>{selectedModel}</span>
+          </div>
+          <div className="card-row muted mono">
+            <span>Last OK / Latency</span>
+            <span>
+              {registry?.last_success_at ? registry.last_success_at.slice(11, 19) : 'Never'} • {registry?.last_latency_ms ?? '—'} ms
+            </span>
+          </div>
+          <div className="card-row muted mono">
+            <span>Cooldown / Paid Fallback</span>
+            <span>{registry?.cooldown_active ? 'ACTIVE' : 'OFF'} • DISABLED</span>
+          </div>
+
+          <div className="card-row">
+            <span className="muted" style={{ fontSize: 11 }}>Routing Override</span>
+            <select
+              aria-label="Model routing selection"
+              data-testid="hud-model-select"
+              className="select-sm"
+              style={{ maxWidth: 230, fontSize: 11 }}
+              value={manualModel}
+              onChange={(e) => onChangeManualModel(e.target.value)}
+            >
+              <option value="">Auto (Default: {registry?.configured_default_model || 'liquid/lfm-3-1.7b:free'})</option>
+              {(registry?.models || []).map((m) => (
+                <option key={m.model_id} value={m.model_id}>
+                  {m.model_id} ({m.lifecycle_stage}{m.score_100 ? ` • ${m.score_100}/100` : ''})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="card-row">
+            <span className="muted" style={{ fontSize: 11 }}>
+              Eligible zero-cost models: {registry?.models?.length ?? 0}
+            </span>
+            <button type="button" className="btn btn-xs" onClick={onOpenConfig}>
+              Vault Config
+            </button>
+          </div>
+        </div>
+
         <div className="card">
           <div className="card-row">
             <strong>Local Time &amp; Weather</strong>
@@ -116,9 +173,6 @@ export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
             <span>Weather</span>
             <span className="pill mono pill-warn">UNCONFIGURED</span>
           </div>
-          <span className="muted" style={{ fontSize: 11 }}>
-            Live weather API configured nahi hai — koi fake forecast nahi dikhaya jayega.
-          </span>
         </div>
 
         <div className="card" data-testid="hud-telemetry-card">
@@ -129,13 +183,9 @@ export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
             </span>
           </div>
           <div className="card-row muted mono">
-            <span>CPU Usage</span>
-            <span>{cpuPct !== undefined ? `${cpuPct}%` : '—'}</span>
-          </div>
-          <div className="card-row muted mono">
-            <span>RAM Usage</span>
+            <span>CPU / RAM</span>
             <span>
-              {ramPct !== undefined ? `${ramPct}%` : '—'}
+              {cpuPct !== undefined ? `${cpuPct}%` : '—'} • {ramPct !== undefined ? `${ramPct}%` : '—'}
               {ramAvail !== undefined ? ` (${ramAvail} GB free)` : ''}
             </span>
           </div>
@@ -169,61 +219,6 @@ export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
           )}
         </div>
 
-        <div className="card" data-testid="hud-provider-card">
-          <div className="card-row">
-            <strong>Active AI Provider</strong>
-            <button type="button" className="btn btn-xs" onClick={onOpenConfig}>
-              Configure
-            </button>
-          </div>
-          {primaryLive ? (
-            <>
-              <div className="mono" style={{ fontSize: 12, color: 'var(--ok)' }}>
-                {primaryLive.display_name || primaryLive.provider_id} • {primaryLive.model}
-              </div>
-              <div className="muted mono">
-                Eligibility: {primaryLive.model_eligibility} • Key: {primaryLive.key_source} • Paid fallback: OFF
-              </div>
-            </>
-          ) : (
-            <div className="muted" style={{ color: 'var(--warn)' }}>
-              No verified free-tier live provider active.
-            </div>
-          )}
-          <div className="toolbar-group">
-            <button
-              type="button"
-              className="btn btn-xs"
-              data-testid="load-free-models-btn"
-              disabled={loadingFree || !connected}
-              onClick={() => void loadFreeModels()}
-            >
-              {loadingFree ? 'Loading...' : 'Discover Free Models'}
-            </button>
-          </div>
-          {freeModels && freeModels.ok && (
-            <div className="card" style={{ marginTop: 4 }} data-testid="free-models-summary">
-              <div className="muted mono">
-                Zero-cost eligible: {freeModels.eligible_count ?? freeModels.models.length} • Default: {freeModels.configured_default}
-              </div>
-              {freeModels.models.slice(0, 6).map((m) => (
-                <div key={m.model_id} className="card-row muted mono" style={{ fontSize: 10 }}>
-                  <span>{m.model_id}</span>
-                  <span className={`pill mono ${m.verified_status === 'live_verified' ? 'pill-ok' : m.verified_status === 'rate_limited' ? 'pill-err' : 'pill-warn'}`}>
-                    {m.verified_status === 'live_verified'
-                      ? 'LIVE OK'
-                      : m.verified_status === 'empty_on_low_budget'
-                        ? 'LOW BUDGET EMPTY'
-                        : m.verified_status === 'rate_limited'
-                          ? '429 LIMIT'
-                          : 'META ONLY'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
         <div className="card" data-testid="hud-scheduler-card">
           <div className="card-row">
             <strong>Background Tasks &amp; Scheduler</strong>
@@ -232,34 +227,11 @@ export const HudOverviewPanel: React.FC<HudOverviewPanelProps> = ({
             </button>
           </div>
           <div className="muted mono">
-            Tasks: {runningCount} running • {pendingCount} queued • {completedCount} completed
+            Tasks: {runningCount} running • {pendingCount} queued • {completedCount} completed • Scheduler: {schedulerInfo ? (schedulerInfo.running ? 'RUNNING' : 'IDLE/OFF') : 'UNKNOWN'}
           </div>
           <div className="muted mono">
-            Scheduler Worker: {schedulerInfo ? String(schedulerInfo.running ? 'RUNNING' : 'IDLE/OFF') : 'UNKNOWN'}
+            Voice: {meta.privacy.voiceCloning} • Camera: {meta.privacy.privateCamera} • Screen Vision: OFF
           </div>
-        </div>
-
-        <div className="card" data-testid="hud-vision-voice-card">
-          <strong>Voice &amp; Screen Vision Controls</strong>
-          <div className="card-row muted">
-            <span>Voice (STT / TTS / Cloning)</span>
-            <span className="pill mono pill-warn">{meta.privacy.voiceCloning}</span>
-          </div>
-          <div className="card-row muted">
-            <span>Private Camera</span>
-            <span className="pill mono pill-err">{meta.privacy.privateCamera} (LOCKED)</span>
-          </div>
-          <div className="card-row muted">
-            <span>Continuous Screen Capture</span>
-            <span className="pill mono pill-err">OFF</span>
-          </div>
-          <label className="card-row muted" style={{ opacity: 0.7 }}>
-            <span>Single-Frame Screen Vision (Explicit Consent)</span>
-            <input type="checkbox" checked={false} disabled readOnly aria-label="Single-frame screen vision disabled" />
-          </label>
-          <span className="muted" style={{ fontSize: 11 }}>
-            Privacy policy: camera aur silent screen capture band hain; vision sirf explicit consent handler wire hone par enable hoga.
-          </span>
         </div>
       </div>
     </>

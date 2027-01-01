@@ -11,6 +11,8 @@ import type {
   FreeModelsResponse,
   HealthInfo,
   MemorySearchItem,
+  ModelRegistryResponse,
+  PrivacyMode,
   ProviderCapItem,
   ProviderConfigResponse,
   ReadyInfo,
@@ -27,7 +29,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.8.0',
+  desktopVersion: '0.9.0',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -46,6 +48,9 @@ const DEFAULT_PREFS: DesktopPrefs = {
   lowResourceMode: false,
   reducedMotion: false,
   rendererPreference: 'auto',
+  privacyMode: 'local_only',
+  includeSafeHistory: false,
+  manualModel: '',
   petEnabled: false,
   petAlwaysOnTop: true,
   petClickThrough: false,
@@ -199,16 +204,28 @@ export const jarvisClient = {
   capabilitiesDashboard: () => callApi<CapabilityDashboardResponse>('GET', '/api/capabilities/dashboard'),
   freeModels: (providerId = 'openrouter_cloud') =>
     callApi<FreeModelsResponse>('GET', `/api/providers/free-models?provider_id=${encodeURIComponent(providerId)}`),
+  modelRegistry: () => callApi<ModelRegistryResponse>('GET', '/api/models/registry'),
   channelsStatus: () => callApi<{ channels: Array<Record<string, unknown>> }>('GET', '/api/channels/status'),
   adaptersStatus: () => callApi<Record<string, unknown>>('GET', '/api/adapters/status'),
   schedulerStatus: () => callApi<Record<string, unknown>>('GET', '/api/scheduler/status'),
 
-  sendChat: (text: string, target: TargetDevice, conversationId: string | null, allowCloudChat = false, requestId?: string) =>
+  sendChat: (
+    text: string,
+    target: TargetDevice,
+    conversationId: string | null,
+    allowCloudChat = false,
+    requestId?: string,
+    opts?: { privacyMode?: PrivacyMode; includeSafeHistory?: boolean; explicitOutboundApproval?: boolean; manualModel?: string },
+  ) =>
     callApi<ChatResult>('POST', '/api/chat', {
       text,
       target,
       conversation_id: conversationId || undefined,
       allow_cloud_chat: allowCloudChat,
+      privacy_mode: opts?.privacyMode,
+      include_safe_history: Boolean(opts?.includeSafeHistory),
+      explicit_outbound_approval: Boolean(opts?.explicitOutboundApproval),
+      manual_model: opts?.manualModel?.trim() || undefined,
       request_id: requestId || makeReqId('chat'),
     }),
 

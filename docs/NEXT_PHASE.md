@@ -1,14 +1,14 @@
-# Next Engineering Phase (`v0.8.1` — Multi-Model Free Quality Benchmark & RAJ PC Cutover)
+# Next Phase Plan — Phase 08 Voice Assistant Architecture (`v1.0.0-alpha`)
 
-## Completed in `v0.8.0` (Phase 06B-7)
-- Live **OpenRouter** (`liquid/lfm-3-1.7b:free`, `windows_dpapi` vault) verified end-to-end inside Electron `45.8.3` (**`LIVE_API` + `LIVE_E2E`**)!
-- Root-caused & fixed `EMPTY_RESPONSE` (`max_tokens=16 → 192`), `secret_store` sharing, `attempted_error` preservation, inline SSE errors, `Retry-After` cooldown, and `FreeModelRouter`.
-- Refined original 3D **J.A.R.V.I.S 08** robot (`108` meshes / `85` geometries, larger head & eyes, 4-finger hands, dual-ring chest core, instant `Close-Up` zoom snap).
-- Eliminated rapid `3D ↔ 2D` GPU RSS climb (`+127.95 MB → +9.10 MB`, peak `560.75 → 436.27 MB`, **`contextCount === 1`**).
-- Restored **HUD Overview** tab (IST clock, `Weather UNCONFIGURED`, real `C:\`/`D:\` disk & RAM/CPU telemetry, Device Mesh, Scheduler, Voice `ON HOLD`, Camera `OFF (LOCKED)`, Discover Free Models).
+## Completed in `v0.9.0` (Phase 07)
+- **Cloud Privacy Fix (`core/cloud_privacy.py`):** Default `local_only`, `private_session`, secret/OTP/Aadhaar regex block, outbound recorder proof across `/api/chat` and `/api/chat/stream`, zero auto-enabling in `App.tsx`.
+- **12-Request Zero-Cost Benchmark & Multi-Model Router:** Proved `nvidia/nemotron-3.5-lightning:free` (`reasoning:false` non-stream, **`863 ms`**, **`87/100`**) vs preserved default `liquid/lfm-3-1.7b:free` (`68/100`). Added 12-category `intelligent_router.py` + `ModelCapabilityRegistry`.
+- **Safe Markdown Chat UI & Model Intelligence HUD:** Zero-dependency XSS-proof `SafeMarkdown.tsx` (tables, highlighted code, `Copy Code`, blocked `javascript:` links, escaped `<script>`), `You / Edit`, `Details / Regen / Copy`, amber `PRIVATE SESSION • LOCAL` 3D state.
+- **Consistent Soak & Verification:** **`79/79` pytest**, **`5/5` non-live `v0.9.0` UI E2E**, **`14/14` soak (`58 FPS`, `407.30 → 477.83 → 470.63 MB`)**, **`13/13` 3D E2E**, **`18/18` core Electron E2E**.
 
-## Recommended Next Phase (`v0.8.1` / RAJ PC Online)
-1. Optionally probe higher-budget (`max_tokens=512–768`) Hinglish quality on `nvidia/nemotron-3.5-lightning:free`, `z-ai/glm-5.3:free`, and `google/gemma-4-31b-it:free` to add a stronger zero-cost Hinglish alternative alongside `liquid/lfm-3-1.7b:free`.
-2. Optional free Groq key (`gsk_...`) added via **Config (`Ctrl+5`) → AI Providers** for ultra-low-TTFT fallback when OpenRouter returns HTTP `429`.
-3. Optional weather API (Open-Meteo zero-key opt-in!) behind explicit user location confirmation.
-4. RAJ PC online cutover: portable `.exe` build on `E:`, dual-machine `Laptop ↔ RAJ PC` live execution, optional cloud STT/TTS push-to-talk, and single Telegram receiver activation.
+## Recommended Phase 08 — Cloud-First Voice Assistant Architecture (Zero Local Models)
+1. **Push-to-Talk Audio Capture (Explicit Consent Only):** Hold hotkey or UI Mic button in Electron (`micActive=true` ONLY while pressed — zero always-on background listening!). Feed real RMS amplitude into `Robot3DRenderer` `audioLevel` for genuine lip-sync.
+2. **Cloud STT Adapter Boundary:** Add replaceable `voice/stt_base.py` supporting approved free/credits-verified Indian-accent Hinglish STT (Sarvam / Groq Whisper when key configured) — never local Whisper on 8 GB laptop.
+3. **Lightweight Free TTS (`edge-tts` / Browser SpeechSynthesis opt-in):** Sanitize markdown/code/emojis before speaking Hinglish cleanly (never read `*`, `` ` ``, or emoji names!). Voice cloning remains **ON HOLD**.
+4. **Live Re-verification of OpenRouter Streaming (`reasoning` fix):** Run 2 bounded live requests confirming `openrouter_provider.py` streaming works cleanly after omitting `reasoning: false` on `stream=True`.
+5. **RAJ PC Online Cutover:** Dual-machine live test, portable `.exe` packaging on `E:`, optional zero-key Open-Meteo weather (with explicit location opt-in), and single Telegram receiver activation.

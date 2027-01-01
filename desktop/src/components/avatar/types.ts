@@ -28,6 +28,7 @@ export type AvatarState =
   | 'blocked'
   | 'unverified'
   | 'provider_unavailable'
+  | 'private_session'
   | 'offline'
   | 'sleeping'
   | 'cancelled';
@@ -106,6 +107,7 @@ export const AVATAR_STATE_LABELS: Record<AvatarState, string> = {
   blocked: 'BLOCKED',
   unverified: 'UNVERIFIED',
   provider_unavailable: 'PROVIDER UNAVAILABLE',
+  private_session: 'PRIVATE SESSION • LOCAL',
   offline: 'BACKEND OFFLINE',
   sleeping: 'SLEEPING',
   cancelled: 'CANCELLED',
@@ -131,6 +133,7 @@ export const AVATAR_STATE_PRIORITY: Record<AvatarState, number> = {
   success: 10,
   blocked: 10,
   provider_unavailable: 10,
+  private_session: 3,
   failed: 11,
   error: 11,
   offline: 12,

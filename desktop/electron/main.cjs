@@ -17,7 +17,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.8.0';
+const DESKTOP_VERSION = '0.9.0';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -38,6 +38,9 @@ const DEFAULT_PREFS = {
   lowResourceMode: false,
   reducedMotion: false,
   rendererPreference: 'auto', // 'auto' | 'robot-3d' | 'canvas-orb-2d'
+  privacyMode: 'local_only', // 'local_only' | 'cloud_chat' | 'private_session' (NEVER auto-enabled!)
+  includeSafeHistory: false,
+  manualModel: '',
   petEnabled: false,
   petAlwaysOnTop: true,
   petClickThrough: false,
@@ -85,6 +88,7 @@ function loadPrefs() {
     const displayMode = validModes.includes(raw.displayMode) ? raw.displayMode : 'hud';
     const defaultTarget = ['AUTO', 'LAPTOP', 'PC', 'MOBILE'].includes(raw.defaultTarget) ? raw.defaultTarget : 'AUTO';
     const rendererPreference = ['auto', 'robot-3d', 'canvas-orb-2d'].includes(raw.rendererPreference) ? raw.rendererPreference : 'auto';
+    const privacyMode = ['local_only', 'cloud_chat', 'private_session'].includes(raw.privacyMode) ? raw.privacyMode : 'local_only';
     const petDockEdge = ['none', 'left', 'right'].includes(raw.petDockEdge) ? raw.petDockEdge : 'none';
     return {
       theme,
@@ -93,6 +97,9 @@ function loadPrefs() {
       lowResourceMode: Boolean(raw.lowResourceMode),
       reducedMotion: Boolean(raw.reducedMotion),
       rendererPreference,
+      privacyMode,
+      includeSafeHistory: Boolean(raw.includeSafeHistory),
+      manualModel: typeof raw.manualModel === 'string' ? raw.manualModel.slice(0, 160) : '',
       petEnabled: Boolean(raw.petEnabled),
       petAlwaysOnTop: raw.petAlwaysOnTop !== false,
       petClickThrough: Boolean(raw.petClickThrough),
@@ -113,6 +120,9 @@ function savePrefs(partial) {
     if (['hud', 'focus', 'cockpit', 'minimal', 'conversation', 'companion'].includes(partial.displayMode)) next.displayMode = partial.displayMode;
     if (['AUTO', 'LAPTOP', 'PC', 'MOBILE'].includes(partial.defaultTarget)) next.defaultTarget = partial.defaultTarget;
     if (['auto', 'robot-3d', 'canvas-orb-2d'].includes(partial.rendererPreference)) next.rendererPreference = partial.rendererPreference;
+    if (['local_only', 'cloud_chat', 'private_session'].includes(partial.privacyMode)) next.privacyMode = partial.privacyMode;
+    if (typeof partial.includeSafeHistory === 'boolean') next.includeSafeHistory = partial.includeSafeHistory;
+    if (typeof partial.manualModel === 'string') next.manualModel = partial.manualModel.slice(0, 160);
     if (['none', 'left', 'right'].includes(partial.petDockEdge)) next.petDockEdge = partial.petDockEdge;
     if (typeof partial.lowResourceMode === 'boolean') next.lowResourceMode = partial.lowResourceMode;
     if (typeof partial.reducedMotion === 'boolean') next.reducedMotion = partial.reducedMotion;
@@ -145,6 +155,7 @@ const ALLOWED_ROUTE_PATTERNS = [
   { method: 'GET', re: /^\/api\/providers\/capabilities$/ },
   { method: 'GET', re: /^\/api\/providers\/config$/ },
   { method: 'GET', re: /^\/api\/providers\/free-models(\?.*)?$/ },
+  { method: 'GET', re: /^\/api\/models\/registry$/ },
   { method: 'POST', re: /^\/api\/providers\/configure$/ },
   { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/remove-key$/ },
   { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/discover$/ },
@@ -630,6 +641,10 @@ ipcMain.handle('jarvis:chat-stream-start', async (_event, payload) => {
           conversation_id: payload.conversation_id || undefined,
           target: String(payload.target || 'AUTO'),
           allow_cloud_chat: Boolean(payload.allow_cloud_chat),
+          privacy_mode: ['local_only', 'cloud_chat', 'private_session'].includes(payload.privacy_mode) ? payload.privacy_mode : undefined,
+          include_safe_history: Boolean(payload.include_safe_history),
+          explicit_outbound_approval: Boolean(payload.explicit_outbound_approval),
+          manual_model: typeof payload.manual_model === 'string' && payload.manual_model.trim() ? payload.manual_model.trim().slice(0, 160) : undefined,
           request_id: streamId,
         }),
         signal: controller.signal,

@@ -1,11 +1,7 @@
-# JARVIS v0.8.0 — Known Limitations & Honest Blockers
+# JARVIS v0.9.0 — Known Limitations & Honest Blockers
 
-1. **Free-Tier Rate Limits & Model Size Quality:**
-   - OpenRouter free models return HTTP **`429 RATE_LIMITED`** under rapid burst calls (seen on turn 2 of first `v0.8.0` live run, and on `z-ai/glm-5.3:free` / `google/gemma-4-26b-a4b-it:free`).
-   - `liquid/lfm-3-1.7b:free` is fast and accurate on arithmetic (`14+28=42`) & core CS concepts, but its 1.7B Hinglish phrasing can produce occasional quirky words (e.g. `(baadam)`/`(bhit)`).
-   - `nvidia/nemotron-3.5-lightning:free` & `recursive/flint-v1.1:free` hit `finish_reason="length"` with empty visible text at `max_tokens=160`.
-   - Zero paid fallback is enabled; `groq_cloud` and `gemini_cloud` remain unconfigured/invalid in `providers_config.json`.
-2. **GPU Settled Memory Note:** Rapid `30×` `3D ↔ 2D` remount GPU RSS climb is fixed (`+127.95 MB → +9.10 MB`, `contextCount === 1`, peak `436.27 MB`). Settled total/GPU rose slightly (`436.27 → 476.80 MB`, GPU `167.04 → 193.60 MB`) after minimize/restore + tab cycles — still `-42.12 MB` GPU lower than `v0.7.2`, without claiming literal zero memory retention.
-3. **Weather, Voice & Vision:** Weather is honestly `UNCONFIGURED` (no weather API). Voice cloning is **ON HOLD** (`micActive=false`). Private camera & continuous screen capture are **OFF (LOCKED)**.
-4. **RAJ PC Offline & External Agents:** Cross-machine `Laptop ↔ RAJ PC` live execution, Hermes/OpenClaw installs, live Telegram polling, and portable `.exe` packaging (`electron-builder`) await RAJ PC coming online.
-5. **Original `D:\Agent anti\build\backups` Source Folder:** Not present on disk during `v0.8.0` audit (referenced read-only via `docs/DESKTOP_RECOVERY_REPORT.md`); restored HUD panels were implemented cleanly against verified `v0.8.0` backend routes.
+1. **Streaming + `reasoning: {enabled: false}` Live Re-test Pending Budget:** In `v0.9.0`, `stream=true` combined with `reasoning: {"enabled": false}` returned HTTP `400` on OpenRouter (REQ 11 & 12). Code is fixed (`openrouter_provider.py` now omits `reasoning: false` when `stream=True`), verified via unit test — live streaming re-verification awaits Phase 08 budget (we strictly respected the `12/12` cap!).
+2. **Small Benchmark Sample Size:** `AI_MODEL_SCORECARD.md` covers 2 synthetic prompts across top free candidates (`12` total live requests); `gemma-4-31b-it:free`, `particle-1:free`, and `glm-5.3:free` hit HTTP `429 RATE_LIMITED`. Not a comprehensive global ranking.
+3. **Free-Tier Reasoning Token Overhead:** Default reasoning on free models can consume `385–768+` tokens before producing visible text.
+4. **Memory Settling Note:** `30×` `3D ↔ 2D` GPU RSS stayed flat (`+11.56 MB`), while minimize/restore + tab cycles raised post-settling total tree RAM from `407.30` to `470.63 MB` (`+63.33 MB`). Do not claim zero memory retention.
+5. **Weather, Voice, Vision & RAJ PC:** Weather `UNCONFIGURED`, voice cloning `ON HOLD`, private camera & continuous screen capture `OFF`, Telegram disabled, RAJ PC offline, Groq/Gemini unconfigured/invalid.

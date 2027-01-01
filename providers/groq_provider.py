@@ -88,13 +88,14 @@ class GroqProvider(BaseCloudProvider):
         if request.system_prompt:
             msgs.append({"role": "system", "content": request.system_prompt})
         msgs.extend(request.messages)
-        return {
+        payload: dict[str, Any] = {
             "model": self.resolve_model(request.model),
             "messages": msgs,
             "temperature": request.temperature,
             "max_tokens": request.max_tokens,
             "stream": stream,
         }
+        return payload
 
     async def discover_models_raw(self, *, timeout_sec: float = 10.0) -> list[dict[str, Any]]:
         headers = self._headers()

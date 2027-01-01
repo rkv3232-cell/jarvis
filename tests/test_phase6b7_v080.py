@@ -132,7 +132,7 @@ def test_free_model_router_zero_cost_only_and_api_endpoint(tmp_path: Path) -> No
     reg = ProviderRegistry(providers=[prov], paid_usage_enabled=False)
     app = create_app(repo_root=REPO_ROOT, data_dir=tmp_path / "fm_api", auth_token="tok-fm", provider_registry=reg, enable_scheduler_worker=False)
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "0.8.0"
+        assert client.get("/api/version").json()["version"] == "0.9.0"
         r = client.get("/api/providers/free-models?provider_id=openrouter_cloud", headers={"Authorization": "Bearer tok-fm"})
         assert r.status_code == 200
         j = r.json()

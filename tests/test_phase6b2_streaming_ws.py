@@ -166,7 +166,7 @@ def test_sse_stream_endpoint_and_conversation_intelligence(tmp_path: Path) -> No
     )
     h = {"Authorization": "Bearer tok-6b2"}
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "0.8.0"
+        assert client.get("/api/version").json()["version"] == "0.9.0"
 
         # Progressive SSE endpoint test
         resp = client.post(

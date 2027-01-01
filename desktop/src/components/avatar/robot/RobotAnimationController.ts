@@ -95,7 +95,8 @@ export class RobotAnimationController {
         break;
       }
 
-      case 'idle': {
+      case 'idle':
+      case 'private_session': {
         torsoPosY = 0.94 + breath;
         torsoRotX = breath * 0.45;
         headRotY = Math.sin(t * 0.48) * 0.075;
@@ -103,6 +104,10 @@ export class RobotAnimationController {
         headRotZ = Math.sin(t * 0.27) * 0.035;
         lShZ = -0.11 + breath * 0.8;
         rShZ = 0.11 - breath * 0.8;
+        if (inp.state === 'private_session') {
+          targetAccent = COLORS.amberSoft;
+          coreIntensity = 1.45;
+        }
         break;
       }
 

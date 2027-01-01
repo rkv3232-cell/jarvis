@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SafeMarkdown } from '../chat/SafeMarkdown';
 import type {
   ConversationItem,
   ConversationMessage,
   DocumentAttachment,
+  PrivacyMode,
   ProviderCapItem,
   TargetDevice,
 } from '../../types';
@@ -17,13 +19,17 @@ interface ChatPanelProps {
   processingAttachment?: boolean;
   errorBanner: string | null;
   attachment: DocumentAttachment | null;
-  allowCloudChat: boolean;
+  privacyMode: PrivacyMode;
+  includeSafeHistory: boolean;
+  manualModel?: string;
   providers?: ProviderCapItem[];
   lastResponseAt?: string | null;
-  onToggleCloudChat: (next: boolean) => void;
+  onChangePrivacyMode: (mode: PrivacyMode) => void;
+  onToggleSafeHistory: (next: boolean) => void;
   onAttach: (doc: DocumentAttachment | null) => void;
   onSend: (text: string) => Promise<void>;
   onRetryLast?: () => Promise<void>;
+  onRegenerateLast?: () => Promise<void>;
   onStopStream?: () => Promise<void>;
   streamStatus?: string | null;
   onSelectConversation: (convId: string) => Promise<void>;
@@ -32,16 +38,15 @@ interface ChatPanelProps {
   onValidationError: (msg: string) => void;
 }
 
-function provenanceBadge(prov?: string): string {
-  if (!prov) return '';
-  if (prov.includes('qa_fixture')) return `🧪 QA FIXTURE • ${prov}`;
-  if (prov.includes('mocked')) return `🧪 MOCKED • ${prov}`;
-  if (prov.includes('model_generated')) return `☁️ LIVE CLOUD • ${prov}`;
-  if (prov.includes('document_content')) return '📄 DOCUMENT RETRIEVAL';
-  if (prov.includes('provider_error') || prov.includes('partial_error')) return '⚠️ PROVIDER UNAVAILABLE';
-  if (prov.includes('cancelled')) return '⏹ CANCELLED';
-  if (prov.includes('memory')) return '🧠 MEMORY';
-  return `⚡ LOCAL DETERMINISTIC • ${prov}`;
+function shortSourceLabel(m: ConversationMessage): string {
+  const prov = m.provenance || '';
+  if (prov.includes('privacy_block')) return 'Blocked (Privacy)';
+  if (prov.includes('document_content')) return 'Document Q&A';
+  if (prov.includes('provider_error') || prov.includes('partial_error')) return 'Provider Unavailable';
+  if (prov.includes('cancelled')) return 'Cancelled';
+  if (prov.includes('memory')) return 'Local Memory';
+  if (prov.includes('model_generated')) return m.model ? `Cloud • ${m.model.split('/').pop()}` : 'Cloud AI';
+  return 'Local Core';
 }
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -53,13 +58,17 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   processingAttachment = false,
   errorBanner,
   attachment,
-  allowCloudChat,
+  privacyMode,
+  includeSafeHistory,
+  manualModel,
   providers = [],
   lastResponseAt,
-  onToggleCloudChat,
+  onChangePrivacyMode,
+  onToggleSafeHistory,
   onAttach,
   onSend,
   onRetryLast,
+  onRegenerateLast,
   onStopStream,
   streamStatus,
   onSelectConversation,
@@ -72,6 +81,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
+  const [expandedDiag, setExpandedDiag] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
@@ -95,10 +105,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       ),
     [providers],
   );
-  const qaFixtureProviders = useMemo(
-    () => providers.filter((p) => p.source_kind && p.source_kind !== 'live_cloud' && p.configured),
-    [providers],
-  );
+  const activeProv = liveReadyProviders[0];
+  const effectiveModelLabel = manualModel?.trim() || activeProv?.model || 'none';
   const activeConv = useMemo(
     () => conversations.find((c) => c.conversation_id === activeConversationId) || null,
     [conversations, activeConversationId],
@@ -180,12 +188,21 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const egressSummary =
+    privacyMode === 'local_only'
+      ? 'Local Only — cloud ko kuch bhi nahi bheja jayega'
+      : privacyMode === 'private_session'
+        ? 'Private Session — content local rahega (no cloud upload)'
+        : activeProv
+          ? `${includeSafeHistory ? 'Current + safe history' : 'Current prompt only'} → ${activeProv.display_name || activeProv.provider_id} (${effectiveModelLabel})`
+          : 'Cloud Chat selected — no verified_free provider ready';
+
   return (
     <>
       <div className="panel-header">
         <span className="panel-title">Chat &amp; Docs</span>
         <div className="toolbar-group">
-          <button type="button" className="btn" onClick={onNewConversation}>
+          <button type="button" className="btn btn-xs" onClick={onNewConversation}>
             + New
           </button>
           <select
@@ -199,15 +216,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             <option value="">Current Session</option>
             {conversations.map((c) => (
               <option key={c.conversation_id} value={c.conversation_id}>
-                {c.title.slice(0, 22)}
+                {c.title}
               </option>
             ))}
           </select>
           {activeConversationId && onRenameConversation && !renaming && (
             <button
               type="button"
-              className="btn"
-              data-testid="conv-rename-open-btn"
+              className="btn btn-xs"
+              data-testid="rename-conv-btn"
               onClick={() => {
                 setRenameDraft(activeConv?.title || '');
                 setRenaming(true);
@@ -219,49 +236,57 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </div>
       </div>
 
-      {renaming && activeConversationId && (
+      {renaming && (
         <div style={{ padding: '6px 12px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6 }}>
           <input
             type="text"
             className="input"
             aria-label="New conversation title"
-            data-testid="conv-rename-input"
-            placeholder="Enter conversation title..."
+            data-testid="rename-conv-input"
+            placeholder="Conversation title..."
             value={renameDraft}
             onChange={(e) => setRenameDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void handleSaveRename();
-              if (e.key === 'Escape') setRenaming(false);
+              else if (e.key === 'Escape') setRenaming(false);
             }}
           />
-          <button type="button" className="btn btn-active" data-testid="conv-rename-save-btn" onClick={() => void handleSaveRename()}>
+          <button type="button" className="btn btn-xs btn-active" data-testid="rename-conv-save" onClick={() => void handleSaveRename()}>
             Save
           </button>
-          <button type="button" className="btn" onClick={() => setRenaming(false)}>
+          <button type="button" className="btn btn-xs" onClick={() => setRenaming(false)}>
             Cancel
           </button>
         </div>
       )}
 
-      <div style={{ padding: '6px 12px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-        <span
-          className={`pill mono ${liveReadyProviders.length > 0 ? 'pill-ok' : 'pill-warn'}`}
-          data-testid="provider-status-pill"
-        >
-          {liveReadyProviders.length > 0
-            ? `LIVE CLOUD: ${liveReadyProviders[0].provider_id}${liveReadyProviders[0].model ? ` / ${liveReadyProviders[0].model}` : ''}`
-            : qaFixtureProviders.length > 0
-              ? `QA FIXTURE (${qaFixtureProviders[0].provider_id}) • NO LIVE KEY`
-              : 'AI Configuration Required'}
-        </span>
-        {lastResponseAt && (
-          <span className="muted mono" data-testid="last-response-time">
-            Last OK: {lastResponseAt}
+      {/* Explicit Privacy & Outbound Context Bar */}
+      <div className="chat-privacy-bar" data-testid="chat-privacy-bar">
+        <div className="card-row" style={{ gap: 6 }}>
+          <span
+            className={`pill mono ${privacyMode === 'cloud_chat' && activeProv ? 'pill-ok' : privacyMode === 'private_session' ? 'pill-warn' : ''}`}
+            data-testid="provider-status-pill"
+          >
+            {privacyMode === 'local_only'
+              ? 'LOCAL ONLY'
+              : privacyMode === 'private_session'
+                ? 'PRIVATE SESSION'
+                : activeProv
+                  ? `CLOUD: ${effectiveModelLabel.split('/').pop()}`
+                  : 'CLOUD: UNCONFIGURED'}
           </span>
-        )}
+          {lastResponseAt && (
+            <span className="muted mono" data-testid="last-response-time">
+              Last OK: {lastResponseAt}
+            </span>
+          )}
+        </div>
+        <div className="muted" style={{ fontSize: 11 }} data-testid="egress-summary">
+          {egressSummary}
+        </div>
       </div>
 
-      <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6 }}>
+      <div style={{ padding: '7px 12px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6 }}>
         <input
           type="text"
           className="input"
@@ -271,29 +296,19 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           onChange={(e) => setSearchQuery(e.target.value)}
         />
         {searchQuery && (
-          <button type="button" className="btn" onClick={() => setSearchQuery('')}>
+          <button type="button" className="btn btn-xs" onClick={() => setSearchQuery('')}>
             Clear
           </button>
         )}
       </div>
 
-      <div
-        className="panel-scroll"
-        data-testid="chat-messages"
-        ref={scrollRef}
-        onScroll={handleScroll}
-      >
+      <div className="panel-scroll" data-testid="chat-messages" ref={scrollRef} onScroll={handleScroll}>
         {errorBanner && (
           <div className="card" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }} role="alert">
             <div className="card-row">
               <span className="muted" style={{ color: 'var(--danger)' }}>{errorBanner}</span>
               {onRetryLast && messages.some((m) => m.role === 'user') && !sending && (
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid="retry-last-btn"
-                  onClick={() => void onRetryLast()}
-                >
+                <button type="button" className="btn btn-xs" data-testid="retry-last-btn" onClick={() => void onRetryLast()}>
                   Retry
                 </button>
               )}
@@ -303,53 +318,104 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
         {processingAttachment && (
           <div className="card" data-testid="doc-processing-indicator">
-            <span className="mono muted">⏳ Extracting &amp; analyzing document content...</span>
+            <span className="mono muted">Extracting &amp; analyzing document content locally...</span>
           </div>
         )}
 
         {searchQuery.trim() && filteredMessages.length === 0 ? (
           <div className="card" data-testid="chat-no-match">
             <strong>No matching messages found</strong>
-            <span className="muted">Query "{searchQuery.trim()}" se koi chat history match nahi hui.</span>
+            <span className="muted">Query &quot;{searchQuery.trim()}&quot; se koi chat history match nahi hui.</span>
           </div>
         ) : filteredMessages.length === 0 ? (
           <div className="card">
-            <strong>Ready, Sir.</strong>
+            <strong>Ready</strong>
             <span className="muted">
-              Hindi, Hinglish ya English mein command dein (target: {target}), ya document attach karke Q&amp;A poochhein.
+              Hinglish, Hindi ya English mein sawaal poochhein (target: {target}), ya document attach karke local Q&amp;A karein.
             </span>
           </div>
         ) : (
-          filteredMessages.map((m, idx) => (
-            <div key={m.message_id ?? idx} className={`msg-bubble ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
-              <div>{m.content}</div>
-              <div className="msg-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span>
-                  {m.role === 'user' ? 'Sir' : 'JARVIS'}
-                  {m.provenance ? ` • ${provenanceBadge(m.provenance)}` : ''}
-                </span>
-                {m.role === 'assistant' && m.content && (
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ padding: '1px 6px', fontSize: 10, whiteSpace: 'nowrap', flexShrink: 0 }}
-                    data-testid={`copy-msg-${idx}`}
-                    onClick={() => void handleCopy(m.content, idx)}
-                  >
-                    {copiedIdx === idx ? 'Copied' : 'Copy'}
-                  </button>
+          filteredMessages.map((m, idx) => {
+            const isLastAssistant = m.role === 'assistant' && idx === filteredMessages.length - 1;
+            const hasDiag = Boolean(m.model || m.ttftMs !== undefined || m.routeReason || m.privacyMode);
+            return (
+              <div key={m.message_id ?? idx} className={`msg-bubble ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
+                {m.role === 'assistant' ? (
+                  <SafeMarkdown text={m.content} />
+                ) : (
+                  <div className="msg-user-text">{m.content}</div>
+                )}
+
+                <div className="msg-meta-row">
+                  <span className="msg-label">
+                    {m.role === 'user' ? 'You' : shortSourceLabel(m)}
+                  </span>
+                  <div className="msg-actions">
+                    {m.role === 'user' && !sending && (
+                      <button
+                        type="button"
+                        className="msg-act-btn"
+                        data-testid={`edit-resend-${idx}`}
+                        onClick={() => setDraft(m.content)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {m.role === 'assistant' && hasDiag && (
+                      <button
+                        type="button"
+                        className="msg-act-btn"
+                        data-testid={`diag-toggle-${idx}`}
+                        onClick={() => setExpandedDiag((prev) => (prev === idx ? null : idx))}
+                      >
+                        {expandedDiag === idx ? 'Hide info' : 'Details'}
+                      </button>
+                    )}
+                    {isLastAssistant && onRegenerateLast && !sending && (
+                      <button
+                        type="button"
+                        className="msg-act-btn"
+                        data-testid="regenerate-last-btn"
+                        onClick={() => void onRegenerateLast()}
+                      >
+                        Regen
+                      </button>
+                    )}
+                    {m.role === 'assistant' && m.content && (
+                      <button
+                        type="button"
+                        className="msg-act-btn"
+                        data-testid={`copy-msg-${idx}`}
+                        onClick={() => void handleCopy(m.content, idx)}
+                      >
+                        {copiedIdx === idx ? 'Copied' : 'Copy'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {m.role === 'assistant' && expandedDiag === idx && (
+                  <div className="msg-diag mono" data-testid={`msg-diag-${idx}`}>
+                    <div>provenance: {m.provenance || 'jarvis_core'} • mode: {m.privacyMode || privacyMode}</div>
+                    {m.providerId && <div>provider: {m.providerId} • model: {m.model || 'default'}</div>}
+                    {m.ttftMs !== undefined && <div>ttft: {m.ttftMs} ms • {m.buffered ? 'buffered' : 'stream'}</div>}
+                    {m.sentCount !== undefined && (
+                      <div>sent_msgs: {m.sentCount} • excluded: {(m.excludedSources || []).join(', ') || 'none'}</div>
+                    )}
+                    {m.routeReason && <div>route: {m.routeReason}</div>}
+                  </div>
                 )}
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
-      <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="chat-composer">
         {attachment && (
           <div className="card-row pill pill-ok" data-testid="attached-doc-chip">
-            <span>{attachment.filename} ({Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB)</span>
-            <button type="button" className="btn" style={{ padding: '1px 6px' }} onClick={() => onAttach(null)}>
+            <span>{attachment.filename} ({Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB) — local Q&amp;A</span>
+            <button type="button" className="btn btn-xs" style={{ padding: '1px 6px' }} onClick={() => onAttach(null)}>
               ✕
             </button>
           </div>
@@ -370,10 +436,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           }}
         />
 
-        <div className="card-row">
+        <div className="card-row" style={{ gap: 6 }}>
           <div className="toolbar-group">
-            <button type="button" className="btn" onClick={() => (window.jarvisApi?.isElectron ? void handlePickNative() : fileInputRef.current?.click())}>
-              Attach Doc
+            <button type="button" className="btn btn-xs" onClick={() => (window.jarvisApi?.isElectron ? void handlePickNative() : fileInputRef.current?.click())}>
+              Attach
             </button>
             <input
               ref={fileInputRef}
@@ -383,35 +449,38 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               style={{ display: 'none' }}
               onChange={handleFileInput}
             />
-            <label className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                data-testid="cloud-chat-toggle"
-                checked={allowCloudChat}
-                onChange={(e) => onToggleCloudChat(e.target.checked)}
-              />
-              Cloud AI
-            </label>
+            <select
+              aria-label="Privacy mode"
+              data-testid="privacy-mode-select"
+              className="select-sm"
+              style={{ fontSize: 11, padding: '3px 6px' }}
+              value={privacyMode}
+              onChange={(e) => onChangePrivacyMode(e.target.value as PrivacyMode)}
+            >
+              <option value="local_only">Local Only</option>
+              <option value="cloud_chat">Cloud Chat</option>
+              <option value="private_session">Private Session</option>
+            </select>
+            {privacyMode === 'cloud_chat' && (
+              <label className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, cursor: 'pointer' }} title="Include clean same-session cloud turns only (never memory/telemetry/docs)">
+                <input
+                  type="checkbox"
+                  data-testid="safe-history-toggle"
+                  checked={includeSafeHistory}
+                  onChange={(e) => onToggleSafeHistory(e.target.checked)}
+                />
+                Safe history
+              </label>
+            )}
           </div>
           <div className="toolbar-group">
             {sending && onStopStream && (
-              <button
-                type="button"
-                className="btn btn-danger"
-                data-testid="stop-generation-btn"
-                onClick={() => void onStopStream()}
-              >
-                Stop Gen
+              <button type="button" className="btn btn-xs btn-danger" data-testid="stop-generation-btn" onClick={() => void onStopStream()}>
+                Stop
               </button>
             )}
-            <button
-              type="button"
-              className="btn btn-active"
-              data-testid="chat-send-btn"
-              disabled={sending}
-              onClick={() => void handleSubmit()}
-            >
-              {sending ? (streamStatus || 'Streaming...') : 'Send'}
+            <button type="button" className="btn btn-active" data-testid="chat-send-btn" disabled={sending} onClick={() => void handleSubmit()}>
+              {sending ? (streamStatus || '...') : 'Send'}
             </button>
           </div>
         </div>

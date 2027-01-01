@@ -1,11 +1,7 @@
-# JARVIS v0.7.1 — Conversation Engine & SOUL Integration
+# JARVIS v0.9.0 — Conversation Engine & Natural Hinglish Personality
 
-- Loads owner personality & iron-clad honesty rules from `config/SOUL.md` into `ConversationEngine.soul_prompt`.
-- Deterministic routing handles fast local operations (`RAM/CPU`, device online/offline truth, name/language preference save & recall, previous utterance, last task status, shorten follow-up, capabilities, safe Win32 UIA QA editor) with zero cloud cost.
-- Added natural Hinglish phrasing coverage in `core/intent_router.py`:
-  - `"kya kya kar sakte"` / `"kya-kya kar sakte"` → `capabilities_chat` (`RESPONSE_READY`)
-  - `"mera pc online"` → `pc_truth_check` (`RESPONSE_READY`)
-  - `"pichhle answer ko short"` / `"short karo"` → `shorten_last_reply` (`RESPONSE_READY`)
-  - `"last task kya tha"` / `"mera last task"` → `last_task_status` (`RESPONSE_READY`)
-- Cloud generation receives bounded multi-turn history (`messages[-8:]` / `[-10:]`), free-tier-only guard, cooldown circuit breaker, cancellation, and explicit `source_kind` provenance.
-- Untrusted instructions inside attached documents or webpages are never auto-executed.
+- Upgraded [config/SOUL.md](../config/SOUL.md) for natural **Roman Hinglish** with accurate English technical terms (`mutable`, `immutable`, `list`, `tuple`, `API`, `RAM`, `CPU`) — zero awkward Hindi translations.
+- Avoids repeated greetings and forced `"Sir"` on every sentence; leads directly with the answer; adapts length cleanly (`short`, `1 line`, `detailed`).
+- Understands informal Hinglish spelling (`kya`, `kyu`, `batao`, `chhota`, `samjhao`, `kar do`).
+- Enforces strict cloud context gating via `core/cloud_privacy.py` across **both** `/api/chat` and `/api/chat/stream` (never blindly sends the last 8 messages or sets `contains_private_context=False`).
+- Keeps deterministic local commands (`RAM`, `PC online`, memory save/recall, capabilities, last task status, document Q&A, safe Win32 UIA QA editor) fast & 100% local without touching any LLM.

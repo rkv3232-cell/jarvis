@@ -320,8 +320,12 @@ async def _run_soak_and_companion(
 
         metrics["observed_fps"] = await cdp.eval("window.__jarvisAvatarDebug?.fps || 0")
         metrics["mesh_count"] = await cdp.eval("window.__jarvisAvatarDebug?.meshCount || 0")
+        metrics["end_of_workload"] = _track()
+        # Explicit consistent post-settling window (2.0 s idle for Chromium GC)
+        await asyncio.sleep(2.0)
+        metrics["post_settling"] = _track()
         metrics["peak_rss_mb"] = round(peak_rss, 2)
-        metrics["final_settled"] = _track()
+        metrics["final_settled"] = metrics["post_settling"]
 
 
 async def _verify_pet_persist_and_reconnects(ws_url: str, checks: dict[str, str]) -> None:

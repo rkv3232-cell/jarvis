@@ -215,7 +215,7 @@ class _CDP:
             f"""(() => {{
                 const el = document.querySelector({json.dumps(selector)});
                 if (!el) throw new Error('missing ' + {json.dumps(selector)});
-                const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : (el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype);
                 Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, {json.dumps(value)});
                 el.dispatchEvent(new Event('input', {{ bubbles: true }}));
                 el.dispatchEvent(new Event('change', {{ bubbles: true }}));
@@ -314,13 +314,13 @@ async def _drive_v070(ws_url: str, port: int, token: str, doc_path: Path, app: A
         await asyncio.sleep(0.55)
 
         # 4. Thinking / Streaming state (real in-flight SSE!)
-        await cdp.click('input[type="checkbox"]')  # Cloud AI toggle
+        await cdp.set_val('[data-testid="privacy-mode-select"]', "cloud_chat")
         await cdp.set_val('[data-testid="chat-input"]', "JARVIS ka status Hinglish mein detail mein batao.")
         await cdp.click('[data-testid="chat-send-btn"]')
         await cdp.shot("04_thinking_state.png", 0.12)
         await cdp.wait_for("document.querySelector('[data-testid=\"chat-messages\"]')?.textContent.includes('safely disabled')", 10.0, "long Hinglish reply")
         await cdp.shot("10_long_hinglish_chat.png", 0.35)
-        await cdp.click('input[type="checkbox"]')  # off
+        await cdp.set_val('[data-testid="privacy-mode-select"]', "local_only")
         results["02_long_hinglish_streaming"] = "PASS"
 
         # 5. Executing state (real RUNNING task in TaskJournal!)

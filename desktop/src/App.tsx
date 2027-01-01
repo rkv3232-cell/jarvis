@@ -18,6 +18,7 @@ import type {
   DeviceItem,
   DisplayMode,
   DocumentAttachment,
+  PrivacyMode,
   ProviderCapItem,
   SkillsResponse,
   TargetDevice,
@@ -26,7 +27,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.8.0',
+  desktopVersion: '0.9.0',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -45,6 +46,9 @@ const DEFAULT_PREFS: DesktopPrefs = {
   lowResourceMode: false,
   reducedMotion: false,
   rendererPreference: 'auto',
+  privacyMode: 'local_only', // NEVER auto-enabled by cloud provider availability!
+  includeSafeHistory: false,
+  manualModel: '',
   petEnabled: false,
   petAlwaysOnTop: true,
   petClickThrough: false,
@@ -56,7 +60,7 @@ export default function App() {
   const [prefs, setPrefs] = useState<DesktopPrefs>(DEFAULT_PREFS);
   const [activeTab, setActiveTab] = useState<ActiveTab>('chat');
   const [avatarState, setAvatarState] = useState<AvatarState>('idle');
-  const [caption, setCaption] = useState('Standing by, Sir. Backend check ho raha hai...');
+  const [caption, setCaption] = useState('Standing by. Backend check ho raha hai...');
   const [windowHidden, setWindowHidden] = useState(false);
   const [windowFocused, setWindowFocused] = useState(true);
   const [fps, setFps] = useState<number>(0);
@@ -85,7 +89,6 @@ export default function App() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [attachment, setAttachment] = useState<DocumentAttachment | null>(null);
-  const [allowCloudChat, setAllowCloudChat] = useState(false);
   const [sending, setSending] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [processingAttachment, setProcessingAttachment] = useState(false);
@@ -94,8 +97,24 @@ export default function App() {
   const [wsStatus, setWsStatus] = useState<string>('disconnected');
   const [chatError, setChatError] = useState<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
-  const cloudAutoEnabledRef = useRef(false);
-  const streamMetaRef = useRef<{ convId?: string; prov?: string; sourceKind?: string; buffered?: boolean; startAt?: number; ttftMs?: number }>({});
+  const streamMetaRef = useRef<{
+    convId?: string;
+    prov?: string;
+    sourceKind?: string;
+    providerId?: string;
+    model?: string;
+    buffered?: boolean;
+    startAt?: number;
+    ttftMs?: number;
+    privacyMode?: string;
+    sentCount?: number;
+    excludedSources?: string[];
+    routeReason?: string;
+  }>({});
+
+  const privacyMode: PrivacyMode = prefs.privacyMode || 'local_only';
+  const includeSafeHistory = Boolean(prefs.includeSafeHistory);
+  const manualModel = prefs.manualModel || '';
 
   const updatePrefs = useCallback(async (partial: Partial<DesktopPrefs>) => {
     const next = await jarvisClient.savePrefs(partial);
@@ -144,23 +163,8 @@ export default function App() {
     if (taskR.ok && taskR.data) setTasks(taskR.data.tasks || []);
     if (skillR.ok && skillR.data) setSkillsResp(skillR.data);
     if (capDashR.ok && capDashR.data) setCapabilityRows(capDashR.data.capabilities || []);
-    if (provR.ok && provR.data) {
-      const plist = provR.data.providers || [];
-      setProviders(plist);
-      const hasLiveReady = plist.some(
-        (p) =>
-          p.source_kind === 'live_cloud' &&
-          p.enabled !== false &&
-          p.configured &&
-          p.model_configured &&
-          p.model_eligibility === 'verified_free' &&
-          p.last_error_code !== 'INVALID_CREDENTIALS',
-      );
-      if (hasLiveReady && !cloudAutoEnabledRef.current) {
-        cloudAutoEnabledRef.current = true;
-        setAllowCloudChat(true);
-      }
-    }
+    // PRIVACY FIX (v0.9.0): NEVER auto-enable Cloud AI when a live provider is detected!
+    if (provR.ok && provR.data) setProviders(provR.data.providers || []);
     if (chR.ok && chR.data) setChannels(chR.data.channels || []);
     if (adR.ok && adR.data) setAdapters(adR.data);
     if (convR.ok && convR.data) setConversations(convR.data.conversations || []);
@@ -175,7 +179,7 @@ export default function App() {
       });
     }
     setAvatarState((prev) => (prev === 'error' || prev === 'offline' ? 'idle' : prev));
-    setCaption((prev) => (prev.includes('offline') || prev.includes('check ho raha') ? `Connected to JARVIS Core v${h.data?.version}. Ready, Sir.` : prev));
+    setCaption((prev) => (prev.includes('offline') || prev.includes('check ho raha') ? `Connected to JARVIS Core v${h.data?.version}. Ready.` : prev));
   }, []);
 
   useEffect(() => {
@@ -242,12 +246,20 @@ export default function App() {
       if (!activeStreamIdRef.current || ev.streamId !== activeStreamIdRef.current) return;
       const d = ev.data || {};
       if (ev.event === 'meta') {
+        const pa = (d.privacy_audit || {}) as Record<string, unknown>;
+        const rd = (d.routing_decision || {}) as Record<string, unknown>;
         streamMetaRef.current.convId = String(d.conversation_id || '');
         streamMetaRef.current.prov = String(d.provenance || 'model_generated');
         streamMetaRef.current.sourceKind = String(d.source_kind || '');
+        streamMetaRef.current.providerId = d.provider_id ? String(d.provider_id) : (pa.target_provider ? String(pa.target_provider) : undefined);
+        streamMetaRef.current.model = d.model ? String(d.model) : (rd.selected_model ? String(rd.selected_model) : undefined);
         streamMetaRef.current.buffered = Boolean(d.buffered);
+        streamMetaRef.current.privacyMode = pa.privacy_mode ? String(pa.privacy_mode) : undefined;
+        streamMetaRef.current.sentCount = typeof pa.sent_message_count === 'number' ? pa.sent_message_count : undefined;
+        streamMetaRef.current.excludedSources = Array.isArray(pa.excluded_sources) ? pa.excluded_sources.map(String) : undefined;
+        streamMetaRef.current.routeReason = rd.reason ? String(rd.reason) : undefined;
         if (d.conversation_id) setActiveConversationId(String(d.conversation_id));
-        setStreamStatus(d.buffered ? 'Buffered...' : 'Streaming...');
+        setStreamStatus(d.buffered ? 'Processing...' : 'Streaming...');
       } else if (ev.event === 'delta') {
         const chunk = String(d.text || '');
         if (streamMetaRef.current.ttftMs === undefined && streamMetaRef.current.startAt) {
@@ -265,7 +277,6 @@ export default function App() {
         activeStreamIdRef.current = null;
         setSending(false);
         setStreamStatus(null);
-        // TRUTHFUL SEMANTIC STATE: NEVER set 'success' (VERIFIED COMPLETE) for ordinary chat!
         const sem = String(d.semantic_state || 'RESPONSE_READY').toUpperCase();
         if (sem === 'VERIFIED_COMPLETE') setAvatarState('success');
         else if (sem === 'DOCUMENT_ANSWER_READY') setAvatarState('document_answer_ready');
@@ -284,21 +295,28 @@ export default function App() {
               : sem === 'DOCUMENT_ANSWER_READY'
                 ? 'Document answer ready.'
                 : sem === 'BLOCKED'
-                  ? 'Action blocked by safety/device policy.'
+                  ? 'Blocked by privacy or safety policy.'
                   : sem === 'FAILED'
                     ? 'Request failed — check details.'
                     : 'Response ready.',
         );
-        const srcTag = streamMetaRef.current.sourceKind && streamMetaRef.current.sourceKind !== 'local_deterministic' && streamMetaRef.current.sourceKind !== 'live_cloud'
-          ? ` • ${streamMetaRef.current.sourceKind}`
-          : '';
+        const sm = streamMetaRef.current;
         setMessages((prev) =>
           prev.map((m) =>
             m.message_id === -999
               ? {
                   ...m,
                   message_id: Date.now(),
-                  provenance: `${String(d.provenance || streamMetaRef.current.prov || 'jarvis')}${srcTag}${streamMetaRef.current.ttftMs ? ` • TTFT ${streamMetaRef.current.ttftMs}ms` : ''}${streamMetaRef.current.buffered ? ' • buffered' : ' • stream'}`,
+                  provenance: String(d.provenance || sm.prov || 'jarvis_core'),
+                  sourceKind: String(d.source_kind || sm.sourceKind || ''),
+                  providerId: d.provider_id ? String(d.provider_id) : sm.providerId,
+                  model: d.model ? String(d.model) : sm.model,
+                  ttftMs: sm.ttftMs,
+                  buffered: sm.buffered,
+                  privacyMode: sm.privacyMode,
+                  sentCount: sm.sentCount,
+                  excludedSources: sm.excludedSources,
+                  routeReason: sm.routeReason,
                 }
               : m,
           ),
@@ -325,7 +343,12 @@ export default function App() {
         setCaption(msg);
         setMessages((prev) => [
           ...prev.map((m) => (m.message_id === -999 ? { ...m, message_id: Date.now(), provenance: 'partial_error' } : m)),
-          { role: 'assistant', content: `Sir, provider error (${String(d.code || 'ERR')}): ${msg}`, provenance: 'provider_error' },
+          {
+            role: 'assistant',
+            content: `Cloud provider error (${String(d.code || 'ERR')}): ${msg}`,
+            provenance: 'provider_error',
+            providerId: d.provider_id ? String(d.provider_id) : undefined,
+          },
         ]);
       }
     });
@@ -354,7 +377,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefs.displayMode, updatePrefs]);
 
-  // Polling fallback ONLY when real-time WS /ws/tasks is disconnected
   useEffect(() => {
     if (windowHidden || wsStatus === 'connected') return;
     const timer = setInterval(() => {
@@ -397,7 +419,7 @@ export default function App() {
     setSending(true);
     setChatError(null);
     setAvatarState('thinking');
-    setCaption(attachment ? `Reading ${attachment.filename}...` : `Processing (${prefs.defaultTarget})...`);
+    setCaption(attachment ? `Reading ${attachment.filename} locally...` : `Processing (${privacyMode})...`);
     if (!attachment) setLastPromptText(text);
 
     const userMsg: ConversationMessage = {
@@ -417,35 +439,36 @@ export default function App() {
           setChatError(msg);
           setAvatarState('failed');
           setCaption(msg);
-          setMessages((prev) => [...prev, { role: 'assistant', content: `Sir, document error: ${msg}`, provenance: 'error' }]);
+          setMessages((prev) => [...prev, { role: 'assistant', content: `Document error: ${msg}`, provenance: 'error' }]);
           return;
         }
         const d = docRes.data;
         const replyLines = [d.answer || 'No matching answer found in document.'];
         if (d.evidence_ref) replyLines.push(`(ref: ${d.evidence_ref})`);
         if (d.injection_detected) replyLines.push('[Note: untrusted prompt-injection text ignored]');
-        const replyText = replyLines.join('\n');
         setAttachment(null);
-        // DOCUMENT_ANSWER_READY — NEVER VERIFIED COMPLETE!
         setAvatarState(d.found === false ? 'idle' : 'document_answer_ready');
         setLastResponseAt(new Date().toLocaleTimeString());
-        setCaption(`Document '${d.filename}' answer ready (${d.retrieval_method || 'deterministic'}).`);
-        setMessages((prev) => [...prev, { role: 'assistant', content: replyText, provenance: 'document_content' }]);
+        setCaption(`Document '${d.filename}' answer ready.`);
+        setMessages((prev) => [...prev, { role: 'assistant', content: replyLines.join('\n'), provenance: 'document_content' }]);
         return;
       }
 
-      // Prefer genuine progressive SSE streaming through Electron IPC when available
-      if (!attachment && window.jarvisApi?.startChatStream) {
+      const allowCloud = privacyMode === 'cloud_chat';
+      if (window.jarvisApi?.startChatStream) {
         const sid = jarvisClient.makeReqId('stream');
         activeStreamIdRef.current = sid;
-        streamMetaRef.current = { startAt: performance.now() };
+        streamMetaRef.current = { startAt: performance.now(), privacyMode };
         setStreamStatus('Connecting...');
         const startRes = await window.jarvisApi.startChatStream({
           streamId: sid,
           text,
           conversation_id: activeConversationId || undefined,
           target: prefs.defaultTarget,
-          allow_cloud_chat: allowCloudChat,
+          allow_cloud_chat: allowCloud,
+          privacy_mode: privacyMode,
+          include_safe_history: includeSafeHistory,
+          manual_model: manualModel || undefined,
         });
         if (!startRes.ok) {
           activeStreamIdRef.current = null;
@@ -457,20 +480,24 @@ export default function App() {
         return;
       }
 
-      const res = await jarvisClient.sendChat(text, prefs.defaultTarget, activeConversationId, allowCloudChat);
+      const res = await jarvisClient.sendChat(text, prefs.defaultTarget, activeConversationId, allowCloud, undefined, {
+        privacyMode,
+        includeSafeHistory,
+        manualModel: manualModel || undefined,
+      });
       if (!res.ok || !res.data) {
         const msg = res.message || res.errorCode || 'Backend request failed.';
         setChatError(msg);
         if (res.errorCode === 'OFFLINE') setConnected(false);
         setAvatarState(res.errorCode === 'OFFLINE' ? 'offline' : 'failed');
         setCaption(msg);
-        setMessages((prev) => [...prev, { role: 'assistant', content: `Sir, request fail hua (${res.errorCode || 'ERR'}): ${msg}`, provenance: 'error' }]);
+        setMessages((prev) => [...prev, { role: 'assistant', content: `Request fail hua (${res.errorCode || 'ERR'}): ${msg}`, provenance: 'error' }]);
         return;
       }
 
       const data = res.data;
       setActiveConversationId(data.conversation_id);
-      setMessages((prev) => [...prev, { role: 'assistant', content: data.reply, provenance: data.provenance }]);
+      setMessages((prev) => [...prev, { role: 'assistant', content: data.reply, provenance: data.provenance, privacyMode }]);
       setAvatarState(data.semantic_state === 'VERIFIED_COMPLETE' ? 'success' : (data.ok ? 'response_ready' : 'failed'));
       if (data.ok) setLastResponseAt(new Date().toLocaleTimeString());
       setCaption(data.reply.slice(0, 120));
@@ -492,9 +519,7 @@ export default function App() {
   };
 
   const handleRetryLast = async () => {
-    if (lastPromptText && !sending) {
-      await handleSendChat(lastPromptText);
-    }
+    if (lastPromptText && !sending) await handleSendChat(lastPromptText);
   };
 
   const webglProbe = useRef(detectWebGLSupport());
@@ -520,7 +545,9 @@ export default function App() {
               ? 'executing'
               : !bootDone && avatarState === 'idle'
                 ? 'boot'
-                : avatarState;
+                : privacyMode === 'private_session' && avatarState === 'idle'
+                  ? 'private_session'
+                  : avatarState;
 
   const handleStopStream = async () => {
     const sid = activeStreamIdRef.current;
@@ -688,15 +715,10 @@ export default function App() {
               {rendererChoice.renderer === 'robot-3d' ? '3D Robot' : '2D Orb'}
             </span>
             <span className="pill mono">Target: {prefs.defaultTarget}</span>
-            <span className="pill mono">Mode: {prefs.displayMode.toUpperCase()}</span>
+            <span className="pill mono">Privacy: {privacyMode.toUpperCase()}</span>
             <span className="pill mono">Camera: {meta.privacy.privateCamera}</span>
             {fps > 0 && rendererChoice.renderer === 'robot-3d' && (
               <span className="pill mono" data-testid="fps-badge">{fps} FPS</span>
-            )}
-            {skillsResp && (
-              <span className="pill mono">
-                Skills: {skillsResp.full_capability_ready_count}/{skillsResp.total} Full
-              </span>
             )}
           </div>
         </main>
@@ -706,11 +728,14 @@ export default function App() {
             <HudOverviewPanel
               meta={meta}
               connected={connected}
+              privacyMode={privacyMode}
+              manualModel={manualModel}
               telemetryRaw={telemetryRaw}
               devices={devices}
               tasks={tasks}
               providers={providers}
               schedulerInfo={schedulerInfo}
+              onChangeManualModel={(m) => void updatePrefs({ manualModel: m })}
               onRefresh={refreshAll}
               onOpenConfig={() => setActiveTab('settings')}
               onEmergencyStop={handleEmergencyStop}
@@ -726,13 +751,26 @@ export default function App() {
               processingAttachment={processingAttachment}
               errorBanner={chatError}
               attachment={attachment}
-              allowCloudChat={allowCloudChat}
+              privacyMode={privacyMode}
+              includeSafeHistory={includeSafeHistory}
+              manualModel={manualModel}
               providers={providers}
               lastResponseAt={lastResponseAt}
-              onToggleCloudChat={setAllowCloudChat}
+              onChangePrivacyMode={(mode) => {
+                void updatePrefs({ privacyMode: mode });
+                if (mode === 'private_session') {
+                  setAvatarState('private_session');
+                  setCaption('Private Session active — content local hi rahega.');
+                } else if (avatarState === 'private_session') {
+                  setAvatarState('idle');
+                  setCaption(`Privacy mode: ${mode}. Ready.`);
+                }
+              }}
+              onToggleSafeHistory={(next) => void updatePrefs({ includeSafeHistory: next })}
               onAttach={setAttachment}
               onSend={handleSendChat}
               onRetryLast={handleRetryLast}
+              onRegenerateLast={handleRetryLast}
               onStopStream={handleStopStream}
               streamStatus={streamStatus}
               onSelectConversation={handleSelectConversation}

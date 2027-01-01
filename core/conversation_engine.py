@@ -7,6 +7,11 @@ import re
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
+from core.cloud_privacy import (
+    PrivacyMode,
+    build_outbound_cloud_context,
+    resolve_privacy_mode,
+)
 from core.context_manager import ContextManager
 from core.contracts import IncomingCommand, TargetDevice, UserIdentity
 from core.intent_router import RouteCategory, route_user_message
@@ -23,10 +28,151 @@ from memory.project_memory import ProjectMemoryStore
 from memory.retrieval import UnifiedMemoryRetriever
 from memory.session_store import SessionStore
 from providers.base import ProviderError, ProviderRequest
+from providers.intelligent_router import (
+    TaskCategory,
+    classify_task_category,
+    select_model_for_task,
+)
+from providers.model_capability_registry import ModelCapabilityRecord, ModelCapabilityRegistry
 from providers.provider_registry import ProviderRegistry
 
 _LANG_PREF_RE = re.compile(r"(?i)\b(hinglish|hindi|english)\b")
 _NAME_SAVE_RE = re.compile(r"(?i)(?:mera\s+naam|my\s+name\s+is)\s+([A-Za-z\u0900-\u097F][A-Za-z0-9_\u0900-\u097F]{1,40})\b")
+
+
+def build_default_model_registry() -> ModelCapabilityRegistry:
+    """Seed registry strictly with honest v0.9.0 observations (cost=0 verified only)."""
+    return ModelCapabilityRegistry(
+        [
+            ModelCapabilityRecord(
+                model_id="liquid/lfm-3-1.7b:free",
+                display_name="LiquidAI: LFM3-1.7B (free)",
+                pricing_eligibility="verified_free",
+                context_length=262144,
+                input_modalities=["text"],
+                streaming_supported=True,
+                tool_calling_supported=True,
+                structured_output_supported=True,
+                reasoning_model=True,
+                max_completion_tokens=8192,
+                lifecycle_stage="live_verified",
+                observed_latency_ms=760.5,
+                rate_limit_hits=1,
+                reliability_note="Owner default. Passed P1 (2476ms, cost=0) & streaming; reasoning consumed max_tokens on JSON P2.",
+                last_verified_at="2027-01-01T16:30:00+00:00",
+                score_100=68.0,
+                categories=["general", "hinglish", "coding"],
+            ),
+            ModelCapabilityRecord(
+                model_id="nvidia/nemotron-3.5-lightning:free",
+                display_name="NVIDIA: Nemotron 3.5 Lightning (free)",
+                pricing_eligibility="verified_free",
+                context_length=1000000,
+                input_modalities=["text"],
+                streaming_supported=True,
+                tool_calling_supported=True,
+                structured_output_supported=False,
+                reasoning_model=True,
+                max_completion_tokens=65536,
+                lifecycle_stage="live_verified",
+                observed_latency_ms=863.1,
+                rate_limit_hits=0,
+                reliability_note="Strongest tested alternative WITH reasoning disabled (P1 863ms, P2 JSON 1930ms, cost=0).",
+                last_verified_at="2027-01-01T16:33:00+00:00",
+                score_100=87.0,
+                categories=["general", "hinglish", "reasoning", "coding", "summarization"],
+            ),
+            ModelCapabilityRecord(
+                model_id="prime-intellect/intellect-4:free",
+                display_name="Prime Intellect: INTELLECT-4 (free)",
+                pricing_eligibility="verified_free",
+                context_length=1048576,
+                input_modalities=["text"],
+                streaming_supported=True,
+                tool_calling_supported=True,
+                structured_output_supported=True,
+                reasoning_model=True,
+                max_completion_tokens=131072,
+                lifecycle_stage="tested",
+                observed_latency_ms=3993.6,
+                rate_limit_hits=0,
+                reliability_note="HTTP 200 but reasoning_tokens=768 exhausted default budget.",
+                last_verified_at="2027-01-01T16:30:00+00:00",
+                categories=["general", "reasoning", "coding", "summarization"],
+            ),
+            ModelCapabilityRecord(
+                model_id="google/gemma-4-31b-it:free",
+                display_name="Google: Gemma 4 31B (free)",
+                pricing_eligibility="verified_free",
+                context_length=262144,
+                input_modalities=["text", "image", "video"],
+                streaming_supported=True,
+                tool_calling_supported=True,
+                structured_output_supported=True,
+                reasoning_model=True,
+                max_completion_tokens=32768,
+                lifecycle_stage="tested",
+                observed_latency_ms=261.2,
+                rate_limit_hits=1,
+                reliability_note="HTTP 429 RATE_LIMITED on bounded probe (not retried).",
+                last_verified_at="2027-01-01T16:30:00+00:00",
+                categories=["general", "hinglish", "reasoning", "summarization"],
+            ),
+            ModelCapabilityRecord(
+                model_id="particle-ai/particle-1:free",
+                display_name="Particle AI: Particle-1 (free)",
+                pricing_eligibility="verified_free",
+                context_length=1048576,
+                input_modalities=["text", "image"],
+                streaming_supported=True,
+                tool_calling_supported=True,
+                structured_output_supported=True,
+                reasoning_model=True,
+                max_completion_tokens=943718,
+                lifecycle_stage="tested",
+                observed_latency_ms=355.0,
+                rate_limit_hits=1,
+                reliability_note="HTTP 429 (Retry-After: 1) on bounded probe (not retried).",
+                last_verified_at="2027-01-01T16:30:00+00:00",
+                categories=["general", "summarization"],
+            ),
+            ModelCapabilityRecord(
+                model_id="scaledown/toolcall:free",
+                display_name="ScaleDown: Toolcall (free)",
+                pricing_eligibility="verified_free",
+                context_length=1000000,
+                input_modalities=["text"],
+                streaming_supported=True,
+                tool_calling_supported=True,
+                structured_output_supported=False,
+                reasoning_model=False,
+                max_completion_tokens=900000,
+                lifecycle_stage="tested",
+                observed_latency_ms=187.6,
+                rate_limit_hits=0,
+                reliability_note="HTTP 400 on chat prompt probe (toolcall-specialized endpoint).",
+                last_verified_at="2027-01-01T16:32:00+00:00",
+                categories=["coding"],
+            ),
+            ModelCapabilityRecord(
+                model_id="z-ai/glm-5.3:free",
+                display_name="Z.ai: GLM 5.3 (free)",
+                pricing_eligibility="verified_free",
+                context_length=1048576,
+                input_modalities=["text"],
+                streaming_supported=True,
+                tool_calling_supported=True,
+                structured_output_supported=True,
+                reasoning_model=True,
+                max_completion_tokens=943718,
+                lifecycle_stage="tested",
+                observed_latency_ms=770.5,
+                rate_limit_hits=1,
+                reliability_note="HTTP 429 RATE_LIMITED on v0.8.0 probe.",
+                categories=["general", "hinglish", "reasoning", "coding", "summarization"],
+            ),
+        ]
+    )
 
 
 class ConversationEngine:
@@ -43,6 +189,7 @@ class ConversationEngine:
         projects: ProjectMemoryStore,
         app_memory: AppMemoryStore,
         provider_registry: Optional[ProviderRegistry] = None,
+        model_capabilities: Optional[ModelCapabilityRegistry] = None,
         historical_db_path: Optional[Path] = None,
     ) -> None:
         self.repo_root = Path(repo_root)
@@ -61,8 +208,9 @@ class ConversationEngine:
             historical_db_path=historical_db_path,
         )
         self.provider_registry = provider_registry
+        self.model_capabilities = model_capabilities or build_default_model_registry()
         soul_path = self.repo_root / "config" / "SOUL.md"
-        self.soul_prompt = soul_path.read_text(encoding="utf-8")[:2500] if soul_path.exists() else "Address owner as Sir. Never fake success."
+        self.soul_prompt = soul_path.read_text(encoding="utf-8")[:2600] if soul_path.exists() else "Use crisp natural Roman Hinglish. Never fake success."
 
     def _capabilities_reply(self) -> str:
         ready_skills = [s.name for s in self.orchestrator.skills.list_statuses() if s.runtime_ready]
@@ -87,25 +235,35 @@ class ConversationEngine:
         document_bytes: Optional[bytes] = None,
         document_name: Optional[str] = None,
         allow_cloud_chat: bool = False,
+        privacy_mode: Optional[str] = None,
+        include_safe_history: bool = False,
+        explicit_outbound_approval: bool = False,
+        manual_model: Optional[str] = None,
         cloud_route: Optional[list[str]] = None,
     ) -> dict[str, Any]:
         clean_text = (text or "").strip()
         if not clean_text:
             raise ValueError("Message text cannot be empty or whitespace-only.")
 
+        eff_privacy = resolve_privacy_mode(privacy_mode, allow_cloud_chat=allow_cloud_chat)
+        cloud_allowed = eff_privacy != PrivacyMode.LOCAL_ONLY
         cid = self.conversations.ensure_conversation(actor_ref=actor.actor_ref, conversation_id=conversation_id)
+        user_prov = "private_session" if eff_privacy == PrivacyMode.PRIVATE_SESSION else ("current_request_cloud" if eff_privacy == PrivacyMode.CLOUD_CHAT else "current_request")
         self.conversations.append_message(
             actor_ref=actor.actor_ref,
             conversation_id=cid,
             role="user",
             content=clean_text,
-            provenance="current_request",
+            provenance=user_prov,
         )
 
         route = route_user_message(clean_text, has_document=(document_bytes is not None))
+        task_cat = classify_task_category(clean_text, route_category=route.category.value, has_document=(document_bytes is not None))
         provenance = "jarvis_core"
         data: dict[str, Any] = {}
         task_dict: Optional[dict[str, Any]] = None
+        privacy_audit: dict[str, Any] = {"privacy_mode": eff_privacy.value, "allowed": False, "sent_message_count": 0, "excluded_sources": []}
+        routing_info: dict[str, Any] = {"category": task_cat.value, "mode": "local", "is_auto": True, "reason": "Handled deterministically locally."}
         ok = True
 
         # 1. Explicit document Q&A
@@ -335,37 +493,59 @@ class ConversationEngine:
             ok = False
             provenance = "capability_boundary"
 
-        # 10. Optional authorized Cloud AI conversation (only when explicitly enabled!)
-        elif allow_cloud_chat and self.provider_registry is not None and cloud_route:
+        # 10. Optional privacy-gated Cloud AI conversation (NEVER auto-enabled or leaking history!)
+        elif cloud_allowed and self.provider_registry is not None and cloud_route:
             prior = self.conversations.get_messages(actor_ref=actor.actor_ref, conversation_id=cid, limit=8)
-            history_msgs = [
-                {"role": ("assistant" if m["role"] == "assistant" else "user"), "content": m["content"]}
-                for m in prior
-                if m.get("content")
-            ]
-            if not history_msgs or history_msgs[-1]["content"] != clean_text:
-                history_msgs.append({"role": "user", "content": clean_text})
-            req = ProviderRequest(
-                messages=history_msgs[-8:],
-                system_prompt=self.soul_prompt,
-                max_tokens=512,
-                timeout_sec=25.0,
-                contains_private_context=False,
+            route_dec = select_model_for_task(
+                category=task_cat,
+                privacy_mode=eff_privacy,
+                registry=self.model_capabilities,
+                provider_id=cloud_route[0],
+                configured_default_model=getattr(self.provider_registry.get_provider(cloud_route[0]), "_default_model", "") or "liquid/lfm-3-1.7b:free",
+                owner_manual_model=manual_model,
             )
-            try:
-                resp = await self.provider_registry.generate_with_route(cloud_route, req)
-                reply = format_response(
-                    resp.text,
-                    single_word=route.single_word_requested,
-                    short_summary=route.is_short_summary,
-                )
-                provenance = "model_generated"
-                data = {"provider_id": resp.provider_id, "model": resp.model}
-            except ProviderError as exc:
-                reply = f"Sir, cloud provider available nahi hai ({exc.code.value}). {exc.message}"
+            routing_info = route_dec.to_dict()
+            decision = build_outbound_cloud_context(
+                current_text=clean_text,
+                prior_messages=prior,
+                privacy_mode=eff_privacy,
+                include_safe_history=include_safe_history,
+                explicit_outbound_approval=explicit_outbound_approval,
+                has_document=(document_bytes is not None),
+                target_provider=cloud_route[0],
+                target_model=(manual_model or None),
+            )
+            privacy_audit = decision.to_audit_dict()
+            if not decision.allowed:
+                reply = decision.block_reason
                 ok = False
-                provenance = "provider_error"
-                data = exc.to_dict()
+                provenance = "privacy_block"
+                data = {"privacy_audit": privacy_audit, "routing_decision": routing_info}
+            else:
+                # Honor owner configured provider model unless manual_model explicitly picked
+                req = ProviderRequest(
+                    messages=decision.outbound_messages,
+                    system_prompt=self.soul_prompt,
+                    model=(manual_model.strip() if manual_model else None),
+                    max_tokens=512,
+                    timeout_sec=25.0,
+                    contains_private_context=decision.contains_private_context,
+                    disable_reasoning=True,
+                )
+                try:
+                    resp = await self.provider_registry.generate_with_route(cloud_route, req)
+                    reply = format_response(
+                        resp.text,
+                        single_word=route.single_word_requested,
+                        short_summary=route.is_short_summary,
+                    )
+                    provenance = "model_generated"
+                    data = {"provider_id": resp.provider_id, "model": resp.model, "privacy_audit": privacy_audit, "routing_decision": routing_info}
+                except ProviderError as exc:
+                    reply = f"Cloud provider available nahi hai ({exc.code.value}). {exc.message}"
+                    ok = False
+                    provenance = "provider_error"
+                    data = {**exc.to_dict(), "privacy_audit": privacy_audit, "routing_decision": routing_info}
         else:
             reply = (
                 "Sir, yeh request abhi deterministic commands se match nahi hui "
@@ -387,6 +567,9 @@ class ConversationEngine:
         elif provenance == "provider_error":
             semantic_state = "PROVIDER_UNAVAILABLE"
             source_kind = "live_cloud"
+        elif provenance == "privacy_block":
+            semantic_state = "BLOCKED"
+            source_kind = "local_privacy_guard"
         elif provenance == "model_generated":
             semantic_state = "RESPONSE_READY"
             pid_used = str(data.get("provider_id") or "")
@@ -438,6 +621,8 @@ class ConversationEngine:
             "provenance": provenance,
             "semantic_state": semantic_state,
             "source_kind": source_kind,
+            "privacy_audit": privacy_audit,
+            "routing_decision": routing_info,
             "task": task_dict,
             "data": data,
         }
@@ -451,18 +636,24 @@ class ConversationEngine:
         target: TargetDevice = TargetDevice.AUTO,
         request_id: str,
         allow_cloud_chat: bool = False,
+        privacy_mode: Optional[str] = None,
+        include_safe_history: bool = False,
+        explicit_outbound_approval: bool = False,
+        manual_model: Optional[str] = None,
         cloud_route: Optional[list[str]] = None,
         cancel_event: Optional[asyncio.Event] = None,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        """Genuine progressive streaming pipeline: provider deltas flow immediately without buffering."""
+        """Genuine progressive streaming pipeline with explicit cloud privacy gating."""
         clean_text = (text or "").strip()
         if not clean_text:
             yield ("error", {"code": "EMPTY_MESSAGE", "message": "Message text cannot be empty."})
             return
 
+        eff_privacy = resolve_privacy_mode(privacy_mode, allow_cloud_chat=allow_cloud_chat)
         route = route_user_message(clean_text)
+        task_cat = classify_task_category(clean_text, route_category=route.category.value)
         can_stream_cloud = (
-            allow_cloud_chat
+            eff_privacy != PrivacyMode.LOCAL_ONLY
             and self.provider_registry is not None
             and bool(cloud_route)
             and route.category in {RouteCategory.CHAT, RouteCategory.UNKNOWN, RouteCategory.CLARIFICATION, RouteCategory.RESEARCH, RouteCategory.CODING}
@@ -481,6 +672,10 @@ class ConversationEngine:
                 target=target,
                 request_id=request_id,
                 allow_cloud_chat=allow_cloud_chat,
+                privacy_mode=eff_privacy.value,
+                include_safe_history=include_safe_history,
+                explicit_outbound_approval=explicit_outbound_approval,
+                manual_model=manual_model,
                 cloud_route=cloud_route,
             )
             yield (
@@ -491,6 +686,8 @@ class ConversationEngine:
                     "provenance": res["provenance"],
                     "semantic_state": res["semantic_state"],
                     "source_kind": res["source_kind"],
+                    "privacy_audit": res.get("privacy_audit"),
+                    "routing_decision": res.get("routing_decision"),
                     "streaming": False,
                     "buffered": True,
                     "task": res.get("task"),
@@ -505,34 +702,89 @@ class ConversationEngine:
                     "provenance": res["provenance"],
                     "semantic_state": res["semantic_state"],
                     "source_kind": res["source_kind"],
+                    "privacy_audit": res.get("privacy_audit"),
+                    "routing_decision": res.get("routing_decision"),
                 },
             )
             return
 
         cid = self.conversations.ensure_conversation(actor_ref=actor.actor_ref, conversation_id=conversation_id)
+        prior = self.conversations.get_messages(actor_ref=actor.actor_ref, conversation_id=cid, limit=8)
+        user_prov = "private_session" if eff_privacy == PrivacyMode.PRIVATE_SESSION else "current_request_cloud"
         self.conversations.append_message(
             actor_ref=actor.actor_ref,
             conversation_id=cid,
             role="user",
             content=clean_text,
-            provenance="current_request",
+            provenance=user_prov,
         )
-        prior = self.conversations.get_messages(actor_ref=actor.actor_ref, conversation_id=cid, limit=8)
-        history_msgs = [
-            {"role": ("assistant" if m["role"] == "assistant" else "user"), "content": m["content"]}
-            for m in prior
-            if m.get("content")
-        ]
-        if not history_msgs or history_msgs[-1]["content"] != clean_text:
-            history_msgs.append({"role": "user", "content": clean_text})
+
+        route_dec = select_model_for_task(
+            category=task_cat,
+            privacy_mode=eff_privacy,
+            registry=self.model_capabilities,
+            provider_id=cloud_route[0],
+            configured_default_model=getattr(self.provider_registry.get_provider(cloud_route[0]), "_default_model", "") or "liquid/lfm-3-1.7b:free",
+            owner_manual_model=manual_model,
+        )
+        routing_info = route_dec.to_dict()
+        decision = build_outbound_cloud_context(
+            current_text=clean_text,
+            prior_messages=prior,
+            privacy_mode=eff_privacy,
+            include_safe_history=include_safe_history,
+            explicit_outbound_approval=explicit_outbound_approval,
+            target_provider=cloud_route[0],
+            target_model=(manual_model or None),
+        )
+        privacy_audit = decision.to_audit_dict()
+
+        if not decision.allowed:
+            self.conversations.append_message(
+                actor_ref=actor.actor_ref,
+                conversation_id=cid,
+                role="assistant",
+                content=decision.block_reason,
+                provenance="privacy_block",
+            )
+            yield (
+                "meta",
+                {
+                    "conversation_id": cid,
+                    "route": route.category.value,
+                    "provenance": "privacy_block",
+                    "semantic_state": "BLOCKED",
+                    "source_kind": "local_privacy_guard",
+                    "privacy_audit": privacy_audit,
+                    "routing_decision": routing_info,
+                    "streaming": False,
+                    "buffered": True,
+                },
+            )
+            yield ("delta", {"text": decision.block_reason, "buffered": True})
+            yield (
+                "done",
+                {
+                    "ok": False,
+                    "conversation_id": cid,
+                    "provenance": "privacy_block",
+                    "semantic_state": "BLOCKED",
+                    "source_kind": "local_privacy_guard",
+                    "privacy_audit": privacy_audit,
+                    "routing_decision": routing_info,
+                },
+            )
+            return
 
         ev_cancel = cancel_event or asyncio.Event()
         req = ProviderRequest(
-            messages=history_msgs[-8:],
+            messages=decision.outbound_messages,
             system_prompt=self.soul_prompt,
+            model=(manual_model.strip() if manual_model else None),
             max_tokens=512,
             timeout_sec=25.0,
-            contains_private_context=False,
+            contains_private_context=decision.contains_private_context,
+            disable_reasoning=True,
             cancel_event=ev_cancel,
         )
 
@@ -551,6 +803,8 @@ class ConversationEngine:
                             "route": route.category.value,
                             "provenance": "model_generated",
                             "semantic_state": "RESPONSE_READY",
+                            "privacy_audit": privacy_audit,
+                            "routing_decision": routing_info,
                             **payload,
                         },
                     )

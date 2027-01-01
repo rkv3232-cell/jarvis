@@ -69,7 +69,7 @@ from providers.free_tier_policy import evaluate_model_eligibility
 from providers.provider_registry import ProviderRegistry
 from providers.secret_store import ProviderSecretStore
 
-CORE_VERSION = "0.8.0"
+CORE_VERSION = "0.9.0"
 
 
 class ProviderConfigureBody(BaseModel):
@@ -132,6 +132,10 @@ class ChatRequestBody(BaseModel):
     target: TargetDevice = TargetDevice.AUTO
     request_id: Optional[str] = Field(default=None, max_length=128)
     allow_cloud_chat: bool = False
+    privacy_mode: Optional[str] = Field(default=None, pattern="^(local_only|cloud_chat|private_session)$")
+    include_safe_history: bool = False
+    explicit_outbound_approval: bool = False
+    manual_model: Optional[str] = Field(default=None, max_length=160)
 
     @field_validator("text")
     @classmethod
@@ -589,7 +593,7 @@ def create_app(
         body: ChatRequestBody = ...,
     ) -> dict[str, Any]:
         req_id = body.request_id or getattr(request.state, "request_id", f"chat-{uuid.uuid4().hex[:10]}")
-        route_chain = _default_cloud_route() if body.allow_cloud_chat else None
+        route_chain = _default_cloud_route() if (body.allow_cloud_chat or body.privacy_mode == "cloud_chat" or body.explicit_outbound_approval) else None
         return await engine.process_message(
             actor=actor,
             text=body.text,
@@ -597,6 +601,10 @@ def create_app(
             target=body.target,
             request_id=req_id,
             allow_cloud_chat=body.allow_cloud_chat,
+            privacy_mode=body.privacy_mode,
+            include_safe_history=body.include_safe_history,
+            explicit_outbound_approval=body.explicit_outbound_approval,
+            manual_model=body.manual_model,
             cloud_route=route_chain,
         )
 
@@ -607,7 +615,7 @@ def create_app(
         body: ChatRequestBody = ...,
     ) -> StreamingResponse:
         req_id = body.request_id or getattr(request.state, "request_id", f"chat-{uuid.uuid4().hex[:10]}")
-        route_chain = _default_cloud_route() if body.allow_cloud_chat else None
+        route_chain = _default_cloud_route() if (body.allow_cloud_chat or body.privacy_mode == "cloud_chat" or body.explicit_outbound_approval) else None
         cancel_ev = asyncio.Event()
 
         async def _sse():
@@ -619,6 +627,10 @@ def create_app(
                     target=body.target,
                     request_id=req_id,
                     allow_cloud_chat=body.allow_cloud_chat,
+                    privacy_mode=body.privacy_mode,
+                    include_safe_history=body.include_safe_history,
+                    explicit_outbound_approval=body.explicit_outbound_approval,
+                    manual_model=body.manual_model,
                     cloud_route=route_chain,
                     cancel_event=cancel_ev,
                 ):
@@ -1034,6 +1046,22 @@ def create_app(
         "z-ai/glm-5.3:free": {"status": "rate_limited", "note": "Returned HTTP 429 during bounded probe."},
         "google/gemma-4-26b-a4b-it:free": {"status": "rate_limited", "note": "Previously returned RATE_LIMITED during free-tier probe."},
     }
+
+    @app.get("/api/models/registry", dependencies=[Depends(require_auth)])
+    async def models_registry_endpoint() -> dict[str, Any]:
+        caps = providers.list_capabilities()
+        or_cap = next((c for c in caps if c.get("provider_id") == "openrouter_cloud"), {})
+        return {
+            "provider_id": "openrouter_cloud",
+            "configured_default_model": str(or_cap.get("model") or "liquid/lfm-3-1.7b:free"),
+            "recommended_alt_model": "nvidia/nemotron-3.5-lightning:free",
+            "privacy_default": "local_only",
+            "paid_fallback": False,
+            "cooldown_active": bool((or_cap.get("health") or {}).get("cooldown_active")),
+            "last_success_at": or_cap.get("last_success_at"),
+            "last_latency_ms": or_cap.get("last_latency_ms"),
+            "models": engine.model_capabilities.list_all(only_verified_free=True),
+        }
 
     @app.get("/api/providers/free-models", dependencies=[Depends(require_auth)])
     async def providers_free_models(provider_id: str = Query(default="openrouter_cloud")) -> JSONResponse:

@@ -99,6 +99,7 @@ class ProviderRequest:
     max_tokens: int = 512
     timeout_sec: float = 15.0
     contains_private_context: bool = False
+    disable_reasoning: bool = False
     cancel_event: Optional[asyncio.Event] = None
 
 

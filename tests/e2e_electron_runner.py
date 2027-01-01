@@ -247,7 +247,7 @@ class _CDPClient:
         js = f"""(() => {{
             const el = document.querySelector({json.dumps(selector)});
             if (!el) throw new Error('missing ' + {json.dumps(selector)});
-            const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : (el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype);
             Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, {json.dumps(value)});
             el.dispatchEvent(new Event('input', {{ bubbles: true }}));
             el.dispatchEvent(new Event('change', {{ bubbles: true }}));
@@ -301,11 +301,11 @@ async def _drive_main_flows(
         await cdp.wait_for_js("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE')", 10.0, "ONLINE badge")
         await cdp.wait_for_js("document.querySelector('[data-testid=\"ws-badge\"]')?.textContent.includes('CONNECTED')", 8.0, "WS CONNECTED")
         await cdp.wait_for_js("document.querySelector('[data-avatar-renderer=\"robot-3d\"], [data-avatar-renderer=\"canvas-orb-2d\"]') !== null", 8.0, "AvatarHost rendered")
-        await cdp.wait_for_js("document.querySelector('[data-testid=\"provider-status-pill\"]')?.textContent.includes('QA FIXTURE')", 5.0, "truthful QA fixture pill")
+        await cdp.wait_for_js("document.querySelector('[data-testid=\"provider-status-pill\"]')?.textContent.includes('LOCAL ONLY')", 5.0, "default LOCAL ONLY privacy pill")
         results["01_online_ws_avatar_provider_pill"] = "PASS"
 
         # 2. Controlled full-stack Unicode/Hindi/multiline streaming through React renderer!
-        await cdp.click('input[type="checkbox"]')  # Enable Cloud AI toggle
+        await cdp.set_value('[data-testid="privacy-mode-select"]', "cloud_chat")  # Explicitly opt into Cloud Chat
         t_s0 = time.perf_counter()
         await cdp.set_value('[data-testid="chat-input"]', "Explain gravity in simple Hindi")
         await cdp.click('[data-testid="chat-send-btn"]')
@@ -332,14 +332,14 @@ async def _drive_main_flows(
         metrics["stream_cancel_latency_ms"] = round((time.perf_counter() - t_c0) * 1000.0, 2)
         results["03_stream_stop_gen_cancelled"] = "PASS"
 
-        # Turn off Cloud AI toggle for deterministic local tests
-        await cdp.click('input[type="checkbox"]')
+        # Return to Local Only for deterministic local tests
+        await cdp.set_value('[data-testid="privacy-mode-select"]', "local_only")
 
         # 4. Copy button + Conversation Rename persisted to backend
-        await cdp.wait_for_js("Boolean(document.querySelector('[data-testid=\"conv-rename-open-btn\"]'))", 5.0, "rename button")
-        await cdp.click('[data-testid="conv-rename-open-btn"]')
-        await cdp.set_value('[data-testid="conv-rename-input"]', "Phase 06B-3 Renamed Session")
-        await cdp.click('[data-testid="conv-rename-save-btn"]')
+        await cdp.wait_for_js("Boolean(document.querySelector('[data-testid=\"rename-conv-btn\"]'))", 5.0, "rename button")
+        await cdp.click('[data-testid="rename-conv-btn"]')
+        await cdp.set_value('[data-testid="rename-conv-input"]', "Phase 06B-3 Renamed Session")
+        await cdp.click('[data-testid="rename-conv-save"]')
         await asyncio.sleep(0.5)
         convs_b = httpx.get(f"http://127.0.0.1:{port}/api/conversations?limit=10", headers=headers, timeout=5.0).json()["conversations"]
         assert any(c.get("title") == "Phase 06B-3 Renamed Session" for c in convs_b)

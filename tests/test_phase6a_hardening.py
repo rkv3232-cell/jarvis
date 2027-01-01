@@ -309,7 +309,7 @@ def test_cloud_provider_full_api_chat_and_stream_path(tmp_path: Path) -> None:
     )
     headers = {"Authorization": "Bearer tok-cloud"}
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "0.8.0"
+        assert client.get("/api/version").json()["version"] == "0.9.0"
         r1 = client.post(
             "/api/chat",
             json={"text": "Aaj mera plan Hinglish mein explain karo.", "allow_cloud_chat": True},
@@ -322,10 +322,10 @@ def test_cloud_provider_full_api_chat_and_stream_path(tmp_path: Path) -> None:
         assert "MockCloudReply:" in d1["reply"]
         cid = d1["conversation_id"]
 
-        # Follow-up sends conversation context through /api/chat/stream
+        # Follow-up sends safe conversation context through /api/chat/stream ONLY when explicitly opted in!
         r2 = client.post(
             "/api/chat/stream",
-            json={"text": "Isse aur short karo", "conversation_id": cid, "allow_cloud_chat": True},
+            json={"text": "Isse aur short karo", "conversation_id": cid, "allow_cloud_chat": True, "include_safe_history": True},
             headers=headers,
         )
         assert r2.status_code == 200 and "event: done" in r2.text

@@ -11,6 +11,7 @@ export type TargetDevice = 'AUTO' | 'LAPTOP' | 'PC' | 'MOBILE';
 export type DisplayMode = 'hud' | 'focus' | 'cockpit' | 'minimal' | 'conversation' | 'companion';
 export type ActiveTab = 'hud' | 'chat' | 'tasks' | 'memory' | 'skills' | 'settings';
 export type RendererPreference = 'auto' | 'robot-3d' | 'canvas-orb-2d';
+export type PrivacyMode = 'local_only' | 'cloud_chat' | 'private_session';
 
 export interface DesktopPrefs {
   theme: 'dark' | 'light';
@@ -19,6 +20,9 @@ export interface DesktopPrefs {
   lowResourceMode: boolean;
   reducedMotion: boolean;
   rendererPreference: RendererPreference;
+  privacyMode?: PrivacyMode;
+  includeSafeHistory?: boolean;
+  manualModel?: string;
   petEnabled: boolean;
   petAlwaysOnTop?: boolean;
   petClickThrough?: boolean;
@@ -155,7 +159,50 @@ export interface ConversationMessage {
   role: 'user' | 'assistant';
   content: string;
   provenance?: string;
+  sourceKind?: string;
+  model?: string;
+  providerId?: string;
+  ttftMs?: number;
+  buffered?: boolean;
+  privacyMode?: string;
+  sentCount?: number;
+  excludedSources?: string[];
+  routeReason?: string;
   created_at?: string;
+}
+
+export interface ModelCapabilityRecord {
+  model_id: string;
+  provider_id: string;
+  display_name: string;
+  pricing_eligibility: string;
+  context_length: number;
+  input_modalities: string[];
+  streaming_supported: boolean;
+  tool_calling_supported: boolean;
+  structured_output_supported: boolean;
+  reasoning_model: boolean;
+  max_completion_tokens?: number | null;
+  lifecycle_stage: string;
+  observed_latency_ms?: number | null;
+  rate_limit_hits: number;
+  reliability_note: string;
+  last_success_at?: string | null;
+  last_verified_at?: string | null;
+  score_100?: number | null;
+  categories: string[];
+}
+
+export interface ModelRegistryResponse {
+  provider_id: string;
+  configured_default_model: string;
+  recommended_alt_model: string;
+  privacy_default: PrivacyMode;
+  paid_fallback: boolean;
+  cooldown_active: boolean;
+  last_success_at?: string | null;
+  last_latency_ms?: number | null;
+  models: ModelCapabilityRecord[];
 }
 
 export interface DocumentAttachment {
@@ -303,6 +350,10 @@ export interface JarvisApiBridge {
     conversation_id?: string;
     target: TargetDevice;
     allow_cloud_chat: boolean;
+    privacy_mode?: PrivacyMode;
+    include_safe_history?: boolean;
+    explicit_outbound_approval?: boolean;
+    manual_model?: string;
   }) => Promise<{ ok: boolean; streamId?: string; errorCode?: string }>;
   stopChatStream?: (streamId: string) => Promise<{ ok: boolean; stopped: boolean }>;
   onStreamEvent?: (cb: (ev: { streamId: string; event: string; data: Record<string, unknown> }) => void) => () => void;

@@ -1,11 +1,8 @@
-# JARVIS v0.8.0 — Current Progress Checkpoint (Phase 06B-7 COMPLETE)
+# JARVIS v0.9.0 — Current Progress Checkpoint (Phase 07 COMPLETE)
 
-- **Version:** Desktop + Core **`v0.8.0`** (`Electron 45.8.3` + `Three.js 0.188.0` + `windows_dpapi` Vault)
-- **Live Cloud AI:** **`LIVE VERIFIED` (`openrouter_cloud` / `liquid/lfm-3-1.7b:free`, `verified_free`, `paid_usage_enabled: false`, `last_latency_ms: 760.54`)** — Codex's DPAPI vault config preserved untouched!
-- **Key `v0.8.0` Upgrades:**
-  - Root-caused `EMPTY_RESPONSE` (reasoning tokens exhausting `max_tokens=16`), raised `test-generation` to `192`, added content-block list parsing, inline SSE errors, `Retry-After` cooldown, `secret_store` sharing fix, and `attempted_error` preservation.
-  - Added zero-cost `FreeModelRouter` (`providers/free_model_router.py`, `GET /api/providers/free-models`) with honest `live_verified` / `empty_on_low_budget` / `rate_limited` / `metadata_only_unverified` tags.
-  - Refined original 3D **J.A.R.V.I.S 08** robot (`108` meshes / `85` geometries, larger head & eyes, compact torso, shorter legs grounded at `y=0`, 4-finger hands, dual-ring chest core, instant `Close-Up` zoom snap).
-  - Fixed rapid `3D ↔ 2D` GPU RSS climb (`+127.95 MB → +9.10 MB`, peak **`560.75 → 436.27 MB`**, **`contextCount === 1`**).
-  - Restored **HUD Overview** panel (`HudOverviewPanel.tsx`: live IST clock, `Weather UNCONFIGURED`, real `C:\`/`D:\` disk & RAM/CPU telemetry, Device Mesh, Scheduler, Voice `ON HOLD`, Camera `OFF (LOCKED)`, Discover Free Models).
-  - **Verification:** **`77/77` pytest** (final run in progress/confirmed below), **`8/8` live OpenRouter Electron E2E**, **`14/14` soak**, **`13/13` 3D E2E**, **`18/18` core Electron E2E**.
+- **Version:** Desktop + Core **`v0.9.0`** (`Electron 45.8.3` + `Three.js 0.188.0` + `windows_dpapi` Vault)
+- **Key `v0.9.0` Achievements:**
+  - **Privacy Fixed (`core/cloud_privacy.py`):** Default `local_only` (zero auto-enable!), `private_session`, secret/OTP/Aadhaar regex block, outbound recorder tests proving zero leaks on `/api/chat` & `/api/chat/stream`.
+  - **Model Registry, 12-Req Benchmark & Intelligent Router:** Preserved working default `liquid/lfm-3-1.7b:free` (`68/100`), benchmarked `nvidia/nemotron-3.5-lightning:free` (`reasoning:false` non-stream: **`863 ms`**, valid JSON **`1930 ms`**, **`87/100`**). Fixed `stream=true + reasoning:false` HTTP `400` in `openrouter_provider.py` (awaits next budget for live re-verify).
+  - **Safe Markdown Chat UI & Model Intelligence HUD:** Zero-dependency XSS-proof `SafeMarkdown.tsx`, syntax highlighting, tables, `Copy Code`, safe/blocked links, `You / Edit`, expandable `Details`, `Regen`, amber `PRIVATE SESSION • LOCAL` 3D state.
+  - **Verification:** **`79/79` pytest** (clean run confirming), **`5/5` non-live `e2e_v090`**, **`14/14` soak (`58 FPS`, `baseline 407.30` → `peak/end 477.83` → `post_settling 470.63 MB`)**, **`13/13` 3D E2E**, **`18/18` core Electron E2E**.
