@@ -54,7 +54,7 @@ class _LongHinglishStreamFixture(BaseCloudProvider):
     model_env = "GROQ_MODEL"
 
     def __init__(self, delay_sec: float = 0.25) -> None:
-        super().__init__(api_key="SYNTH_V070", default_model="controlled-fixture-v070", free_tier=True)
+        super().__init__(api_key="SYNTH_V070", default_model="controlled-fixture-v070", free_tier=True, source_kind="qa_fixture")
         self.delay_sec = delay_sec
 
     def capabilities(self) -> ProviderCapabilities:
@@ -368,20 +368,39 @@ async def _drive_v070(ws_url: str, port: int, token: str, doc_path: Path, app: A
         await cdp.shot("08_error_state.png", 0.5)
         results["07_state_error"] = "PASS"
 
-        # 10. Settings & renderer selection screenshot
+        # 10. Settings & AI Provider Vault screenshot + Truthful Capability Dashboard screenshot!
         await cdp.click('[data-testid="tab-settings"]')
         await cdp.shot("13_settings_renderer.png", 0.4)
+        await cdp.click('[data-testid="tab-skills"]')
+        await cdp.wait_for("Boolean(document.querySelector('[data-testid=\"cap-row-cloud_ai\"]'))", 5.0, "truthful cap dashboard")
+        await cdp.shot("17_truthful_capabilities.png", 0.4)
+        await cdp.click('[data-testid="tab-settings"]')
 
-        # 11. Floating desktop companion pet launch + capture real hud.html window!
+        # 11. Floating desktop companion pet functional closure!
         await cdp.eval("window.jarvisApi.togglePet(true)")
         pet_ws = _wait_target_ws(cdp_port, "hud.html", timeout=10.0)
         async with _CDP(pet_ws) as pet_cdp:
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.45)
+            # Test mute & unmute
+            await pet_cdp.click("#btn-mute")
+            await pet_cdp.wait_for("document.querySelector('#state-lbl')?.textContent.includes('MUTED')", 4.0, "pet muted")
+            await pet_cdp.click("#btn-mute")
+            # Test quick command submitted from companion reaches main chat!
+            await pet_cdp.set_val("#cmd-input", "RAM kitni use ho rahi hai?")
+            await pet_cdp.click("#btn-send")
             await pet_cdp.shot("14_floating_companion.png", 0.35)
+        await cdp.wait_for("document.querySelector('[data-testid=\"chat-messages\"]')?.textContent.includes('RAM')", 6.0, "pet quick command executed")
+        # Test always-on-top & edge dock options safely
+        await cdp.eval("window.jarvisApi.setPetOptions({alwaysOnTop: false, dockEdge: 'right'})")
+        await cdp.eval("window.jarvisApi.setPetOptions({alwaysOnTop: true, clickThrough: true})")
+        await cdp.eval("window.jarvisApi.setPetOptions({clickThrough: false})")
+        # Test hide/close clean shutdown
         await cdp.eval("window.jarvisApi.togglePet(false)")
         results["08_companion_pet_window"] = "PASS"
 
         # 12. Repeated renderer switching (robot-3d <-> canvas-orb-2d) & RSS growth check
+        await cdp.click('[data-testid="tab-settings"]')
+        await cdp.wait_for("Boolean(document.querySelector('[data-testid=\"renderer-select\"]'))", 5.0, "renderer select back")
         rss_before_sw = _tree_rss_mb(pid)
         for _ in range(3):
             await cdp.select('[data-testid="renderer-select"]', "canvas-orb-2d")

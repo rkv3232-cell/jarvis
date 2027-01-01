@@ -1,5 +1,6 @@
 import type {
   ApiEnvelope,
+  CapabilityDashboardResponse,
   ChatResult,
   ConversationItem,
   ConversationMessage,
@@ -10,6 +11,7 @@ import type {
   HealthInfo,
   MemorySearchItem,
   ProviderCapItem,
+  ProviderConfigResponse,
   ReadyInfo,
   SkillsResponse,
   TargetDevice,
@@ -24,7 +26,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.7.0',
+  desktopVersion: '0.7.1',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -174,7 +176,25 @@ export const jarvisClient = {
   systemStatus: () => callApi<{ ok: boolean; status?: { telemetry?: Record<string, Record<string, number>> } }>('GET', '/api/system/status'),
   devices: () => callApi<{ count: number; devices: DeviceItem[] }>('GET', '/api/devices'),
   skills: () => callApi<SkillsResponse>('GET', '/api/skills'),
-  providersCaps: () => callApi<{ paid_usage_enabled: boolean; providers: ProviderCapItem[] }>('GET', '/api/providers/capabilities'),
+  providersCaps: () => callApi<{ paid_usage_enabled: boolean; secret_storage_backend?: string; providers: ProviderCapItem[] }>('GET', '/api/providers/capabilities'),
+  providersConfig: () => callApi<ProviderConfigResponse>('GET', '/api/providers/config'),
+  configureProvider: (payload: {
+    provider_id: string;
+    api_key?: string;
+    model?: string;
+    enabled?: boolean;
+    priority?: number;
+    free_tier_only?: boolean;
+  }) => callApi<{ ok: boolean; provider_id: string; key_updated: boolean; secret_storage_backend: string; providers: ProviderCapItem[] }>('POST', '/api/providers/configure', payload),
+  removeProviderKey: (providerId: string, confirmed: boolean) =>
+    callApi<{ ok: boolean; provider_id: string; deleted: boolean }>('POST', `/api/providers/${encodeURIComponent(providerId)}/remove-key`, { confirmed }),
+  discoverProviderModels: (providerId: string) =>
+    callApi<{ ok: boolean; provider_id: string; models: string[]; latency_ms?: number; error_code?: string; message?: string }>('POST', `/api/providers/${encodeURIComponent(providerId)}/discover`),
+  testProviderConnection: (providerId: string) =>
+    callApi<{ ok: boolean; provider_id: string; latency_ms?: number; model_count?: number; source_kind?: string; error_code?: string; message?: string }>('POST', `/api/providers/${encodeURIComponent(providerId)}/test-connection`),
+  testProviderGeneration: (providerId: string) =>
+    callApi<{ ok: boolean; provider_id: string; model?: string; source_kind?: string; latency_ms?: number; last_success_at?: string; sample_reply?: string; error_code?: string; message?: string }>('POST', `/api/providers/${encodeURIComponent(providerId)}/test-generation`),
+  capabilitiesDashboard: () => callApi<CapabilityDashboardResponse>('GET', '/api/capabilities/dashboard'),
   channelsStatus: () => callApi<{ channels: Array<Record<string, unknown>> }>('GET', '/api/channels/status'),
   adaptersStatus: () => callApi<Record<string, unknown>>('GET', '/api/adapters/status'),
   schedulerStatus: () => callApi<Record<string, unknown>>('GET', '/api/scheduler/status'),

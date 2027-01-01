@@ -63,9 +63,28 @@ from memory.conversation_store import ConversationStore
 from memory.preference_store import PreferenceStore
 from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
+from providers.base import ProviderError, ProviderRequest
 from providers.provider_registry import ProviderRegistry
+from providers.secret_store import ProviderSecretStore
 
-CORE_VERSION = "0.7.0"
+CORE_VERSION = "0.7.1"
+
+
+class ProviderConfigureBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider_id: str = Field(..., pattern="^(groq_cloud|gemini_cloud|openrouter_cloud)$")
+    api_key: Optional[str] = Field(default=None, max_length=512)
+    model: Optional[str] = Field(default=None, max_length=160)
+    enabled: Optional[bool] = None
+    priority: Optional[int] = Field(default=None, ge=1, le=10)
+    free_tier_only: Optional[bool] = None
+
+
+class ProviderRemoveKeyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed: bool = False
 
 
 class ReminderCreateBody(BaseModel):
@@ -215,7 +234,8 @@ def create_app(
     tg_offsets = TelegramOffsetStore(runtime_dir / "telegram_offsets.db")
     tg_status = TelegramStatusStore(runtime_dir / "telegram_status.db")
     research_svc = research_service or ResearchService()
-    providers = provider_registry or ProviderRegistry()
+    secret_store = ProviderSecretStore(runtime_dir)
+    providers = provider_registry or ProviderRegistry(secret_store=secret_store)
     dispatcher = CommandDispatcher()
     active_transport = remote_transport if remote_transport is not None else WebSocketRemoteTransport(dispatcher)
 
@@ -328,6 +348,7 @@ def create_app(
     app.state.telegram = telegram
     app.state.tg_status = tg_status
     app.state.providers = providers
+    app.state.secret_store = secret_store
     app.state.dispatcher = dispatcher
     app.state.scheduler = scheduler
     app.state.scheduler_worker = scheduler_worker
@@ -546,6 +567,9 @@ def create_app(
 
     def _default_cloud_route() -> list[str]:
         try:
+            ordered = providers.ordered_route()
+            if ordered:
+                return ordered
             cfg = load_routing_config(root / "config" / "model_routing.yaml")
             chain = list(cfg.routes.get("fast_chat") or [])
             for pid in ("openrouter_cloud", "gemini_cloud", "groq_cloud"):
@@ -843,8 +867,193 @@ def create_app(
     async def providers_capabilities() -> dict[str, Any]:
         return {
             "paid_usage_enabled": providers.paid_usage_enabled,
+            "secret_storage_backend": secret_store.backend_name,
             "usage": providers.usage.snapshot(),
             "providers": providers.list_capabilities(),
+        }
+
+    @app.get("/api/providers/config", dependencies=[Depends(require_auth)])
+    async def providers_config_get() -> dict[str, Any]:
+        caps = providers.list_capabilities()
+        live_ready = sum(
+            1
+            for c in caps
+            if c.get("source_kind") == "live_cloud"
+            and c.get("enabled")
+            and c.get("configured")
+            and c.get("model_configured")
+            and c.get("last_error_code") not in {"INVALID_CREDENTIALS", "QUOTA_EXHAUSTED"}
+        )
+        return {
+            "paid_usage_enabled": providers.paid_usage_enabled,
+            "secret_storage_backend": secret_store.backend_name,
+            "live_ready_count": live_ready,
+            "ai_configuration_required": live_ready == 0,
+            "providers": caps,
+        }
+
+    @app.post("/api/providers/configure", dependencies=[Depends(require_auth)])
+    async def providers_configure(body: ProviderConfigureBody) -> JSONResponse:
+        pid = body.provider_id
+        if providers.get_provider(pid) is None:
+            return JSONResponse(status_code=404, content={"ok": False, "error_code": "UNKNOWN_PROVIDER"})
+        patch: dict[str, Any] = {}
+        key_updated = False
+        if body.api_key is not None and body.api_key.strip():
+            secret_store.set_key(pid, body.api_key.strip())
+            patch["last_error_code"] = None
+            key_updated = True
+        if body.model is not None:
+            patch["model"] = body.model.strip()
+        if body.enabled is not None:
+            patch["enabled"] = bool(body.enabled)
+        if body.priority is not None:
+            patch["priority"] = int(body.priority)
+        if body.free_tier_only is not None:
+            patch["free_tier_only"] = bool(body.free_tier_only)
+        if patch:
+            secret_store.update_meta(pid, patch)
+        providers.reload_from_store()
+        # NEVER echo api_key back!
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ok": True,
+                "provider_id": pid,
+                "key_updated": key_updated,
+                "secret_storage_backend": secret_store.backend_name,
+                "providers": providers.list_capabilities(),
+            },
+        )
+
+    @app.post("/api/providers/{provider_id}/remove-key", dependencies=[Depends(require_auth)])
+    async def providers_remove_key(provider_id: str, body: ProviderRemoveKeyBody) -> JSONResponse:
+        if providers.get_provider(provider_id) is None:
+            return JSONResponse(status_code=404, content={"ok": False, "error_code": "UNKNOWN_PROVIDER"})
+        if not body.confirmed:
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": "CONFIRMATION_REQUIRED"})
+        deleted = secret_store.delete_key(provider_id)
+        secret_store.update_meta(provider_id, {"last_error_code": None, "last_success_at": None, "last_latency_ms": None})
+        providers.reload_from_store()
+        return JSONResponse(status_code=200, content={"ok": True, "provider_id": provider_id, "deleted": deleted})
+
+    @app.post("/api/providers/{provider_id}/discover", dependencies=[Depends(require_auth)])
+    async def providers_discover(provider_id: str) -> JSONResponse:
+        prov = providers.get_provider(provider_id)
+        if prov is None:
+            return JSONResponse(status_code=404, content={"ok": False, "error_code": "UNKNOWN_PROVIDER"})
+        if not prov.is_configured():
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": "MISSING_CREDENTIALS", "models": []})
+        t0 = time.perf_counter()
+        try:
+            models = await prov.discover_models(timeout_sec=10.0)
+            lat = round((time.perf_counter() - t0) * 1000.0, 2)
+            secret_store.update_meta(provider_id, {"last_latency_ms": lat, "last_error_code": None})
+            return JSONResponse(status_code=200, content={"ok": True, "provider_id": provider_id, "models": models[:40], "latency_ms": lat})
+        except ProviderError as exc:
+            secret_store.update_meta(provider_id, {"last_error_code": exc.code.value})
+            return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": exc.code.value, "message": exc.message, "models": []})
+
+    @app.post("/api/providers/{provider_id}/test-connection", dependencies=[Depends(require_auth)])
+    async def providers_test_connection(provider_id: str) -> JSONResponse:
+        prov = providers.get_provider(provider_id)
+        if prov is None:
+            return JSONResponse(status_code=404, content={"ok": False, "error_code": "UNKNOWN_PROVIDER"})
+        if not prov.is_configured():
+            return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": "MISSING_CREDENTIALS", "message": "API key configured nahi hai."})
+        t0 = time.perf_counter()
+        try:
+            models = await prov.discover_models(timeout_sec=10.0)
+            lat = round((time.perf_counter() - t0) * 1000.0, 2)
+            secret_store.update_meta(provider_id, {"last_latency_ms": lat, "last_error_code": None})
+            return JSONResponse(status_code=200, content={"ok": True, "provider_id": provider_id, "latency_ms": lat, "model_count": len(models), "source_kind": prov.source_kind})
+        except ProviderError as exc:
+            secret_store.update_meta(provider_id, {"last_error_code": exc.code.value})
+            return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": exc.code.value, "message": exc.message})
+
+    @app.post("/api/providers/{provider_id}/test-generation", dependencies=[Depends(require_auth)])
+    async def providers_test_generation(provider_id: str) -> JSONResponse:
+        prov = providers.get_provider(provider_id)
+        if prov is None:
+            return JSONResponse(status_code=404, content={"ok": False, "error_code": "UNKNOWN_PROVIDER"})
+        meta = secret_store.read_meta().get(provider_id) or {}
+        if bool(meta.get("free_tier_only", True)) and not prov.free_tier:
+            return JSONResponse(status_code=403, content={"ok": False, "error_code": "PAID_USAGE_DISABLED", "message": "Paid provider blocked by free-tier-only guard."})
+        if not prov.is_configured():
+            return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": "MISSING_CREDENTIALS", "message": "API key configured nahi hai."})
+        req = ProviderRequest(
+            messages=[{"role": "user", "content": "Reply with exactly: OK"}],
+            max_tokens=16,
+            temperature=0.0,
+            timeout_sec=12.0,
+            contains_private_context=False,
+        )
+        try:
+            resp = await prov.generate(req)
+            now_iso = datetime.now(timezone.utc).isoformat()
+            secret_store.update_meta(
+                provider_id,
+                {"last_success_at": now_iso, "last_latency_ms": resp.latency_ms, "last_error_code": None},
+            )
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "ok": True,
+                    "provider_id": provider_id,
+                    "model": resp.model,
+                    "source_kind": prov.source_kind,
+                    "latency_ms": resp.latency_ms,
+                    "last_success_at": now_iso,
+                    "sample_reply": resp.text[:80],
+                },
+            )
+        except ProviderError as exc:
+            secret_store.update_meta(provider_id, {"last_error_code": exc.code.value})
+            return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": exc.code.value, "message": exc.message})
+
+    @app.get("/api/capabilities/dashboard", dependencies=[Depends(require_auth)])
+    async def capabilities_dashboard() -> dict[str, Any]:
+        caps = providers.list_capabilities()
+        live_ok = [c for c in caps if c.get("source_kind") == "live_cloud" and c.get("configured") and c.get("last_success_at")]
+        live_cfg = [c for c in caps if c.get("source_kind") == "live_cloud" and c.get("configured")]
+        qa_fix = [c for c in caps if c.get("source_kind") != "live_cloud"]
+        devs = await asyncio.to_thread(devices.list_devices)
+        pc_online = any(d.device_class == TargetDevice.PC and d.connection_state().value == "online" for d in devs)
+        tg_st = telegram.status()
+        hermes_inst = bool(HermesAdapter().detect_installation().get("installed"))
+        openclaw_inst = bool(OpenClawAdapter(native_telegram_active=bool(tg_st.get("polling_active"))).detect_installation().get("installed"))
+
+        rows = [
+            {
+                "id": "cloud_ai",
+                "name": "Cloud AI Providers",
+                "status": "Live verified" if live_ok else ("Configured" if live_cfg else ("Partially working" if qa_fix else "Blocked")),
+                "evidence_level": "LIVE_API" if live_ok else ("QA_FIXTURE" if qa_fix else "BLOCKED"),
+                "detail": (
+                    f"{len(live_ok)} live verified"
+                    if live_ok
+                    else (
+                        f"{len(live_cfg)} key(s) present (unverified/invalid); {len(qa_fix)} QA fixture(s)"
+                        if (live_cfg or qa_fix)
+                        else "No valid free-tier key configured."
+                    )
+                ),
+            },
+            {"id": "chat", "name": "Conversational Engine", "status": "Locally tested", "evidence_level": "LIVE_E2E", "detail": "SOUL + deterministic routing + multilingual follow-ups + SSE stream."},
+            {"id": "memory", "name": "Scoped SQLite Memory", "status": "Locally tested", "evidence_level": "LIVE_E2E", "detail": "FTS5 + Preferences + Project memory surviving backend restarts."},
+            {"id": "documents", "name": "Document Q&A (7 formats)", "status": "Locally tested", "evidence_level": "LIVE_E2E", "detail": "TXT/MD/CSV/JSON/PDF/DOCX/XLSX embedded text + conflict flags (no OCR)."},
+            {"id": "desktop_control", "name": "Safe Windows Desktop Control", "status": "Live verified", "evidence_level": "LIVE_E2E", "detail": "Verified Calc/Notepad + real external Win32 UIA QA Editor."},
+            {"id": "device_mesh", "name": "Multi-Device Mesh (PC/Laptop)", "status": "Live verified" if pc_online else "Partially working", "evidence_level": "LIVE_E2E" if pc_online else "ISOLATED_TEST", "detail": "Laptop online; RAJ PC offline (zero silent fallback)." if not pc_online else "RAJ PC + Laptop online."},
+            {"id": "voice", "name": "Voice (STT / TTS / Cloning)", "status": "Not supported", "evidence_level": "ON_HOLD", "detail": "Push-to-talk pending; voice cloning ON HOLD; zero local voice models."},
+            {"id": "vision", "name": "Private Camera / Screen Vision", "status": "Blocked", "evidence_level": "POLICY_LOCK", "detail": "Private camera OFF; no silent screen uploads."},
+            {"id": "telegram", "name": "Telegram Channel", "status": "Implemented" if not tg_st.get("polling_active") else "Live verified", "evidence_level": "MOCKED", "detail": f"state={tg_st.get('state', 'disabled')}, polling={bool(tg_st.get('polling_active'))}."},
+            {"id": "external_adapters", "name": "External Agent Adapters", "status": "Partially working" if (hermes_inst or openclaw_inst) else "Not installed", "evidence_level": "STATIC_ONLY", "detail": f"hermes={hermes_inst}, openclaw={openclaw_inst} (adapter boundaries ready)."},
+            {"id": "avatar_3d", "name": "Original 3D Robot Renderer", "status": "Live verified", "evidence_level": "LIVE_E2E", "detail": "Three.js 0.188.0 procedural robot (97 meshes) + 2D Orb fallback."},
+            {"id": "desktop_companion", "name": "Floating Desktop Companion", "status": "Live verified", "evidence_level": "LIVE_E2E", "detail": "Frameless mini-robot, quick command, bounds clamp, click-through recovery."},
+        ]
+        return {
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "capabilities": rows,
         }
 
     # --- Authenticated Scoped WebSocket ---

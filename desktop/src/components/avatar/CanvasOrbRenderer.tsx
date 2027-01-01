@@ -11,6 +11,8 @@ function mapAvatarToOrbState(state: AvatarState): OrbState {
     case 'attention':
     case 'thinking':
     case 'waiting_approval':
+    case 'verifying':
+    case 'task_accepted':
       return 'thinking';
     case 'streaming':
     case 'speaking':
@@ -19,12 +21,19 @@ function mapAvatarToOrbState(state: AvatarState): OrbState {
       return 'executing';
     case 'success':
       return 'success';
+    case 'response_ready':
+    case 'document_answer_ready':
+    case 'sleeping':
+    case 'idle':
+      return 'idle';
     case 'error':
+    case 'failed':
+    case 'blocked':
+    case 'unverified':
+    case 'provider_unavailable':
     case 'offline':
     case 'cancelled':
       return 'error';
-    case 'sleeping':
-    case 'idle':
     default:
       return 'idle';
   }

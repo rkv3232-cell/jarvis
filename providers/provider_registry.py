@@ -18,6 +18,7 @@ from providers.gemini_provider import GeminiProvider
 from providers.groq_provider import GroqProvider
 from providers.openrouter_provider import OpenRouterProvider
 from providers.provider_health import ProviderCircuitTracker
+from providers.secret_store import ProviderSecretStore
 from providers.usage_tracker import UsageTracker
 
 
@@ -31,37 +32,99 @@ class ProviderRegistry:
         paid_usage_enabled: bool = False,
         tracker: Optional[ProviderCircuitTracker] = None,
         usage: Optional[UsageTracker] = None,
+        secret_store: Optional[ProviderSecretStore] = None,
         env_getter: Callable[[str], Optional[str]] = os.environ.get,
     ) -> None:
         self.paid_usage_enabled = paid_usage_enabled
         self.tracker = tracker or ProviderCircuitTracker()
         self.usage = usage or UsageTracker()
+        self.secret_store = secret_store
+        self._env_getter = env_getter
         if providers is None:
             providers = [
-                GroqProvider(api_key=env_getter("GROQ_API_KEY"), default_model=env_getter("GROQ_MODEL")),
-                OpenRouterProvider(api_key=env_getter("OPENROUTER_API_KEY"), default_model=env_getter("OPENROUTER_MODEL")),
-                GeminiProvider(api_key=env_getter("GEMINI_API_KEY"), default_model=env_getter("GEMINI_MODEL")),
+                GroqProvider(api_key=self._resolve_key("groq_cloud", "GROQ_API_KEY"), default_model=self._resolve_model("groq_cloud", "GROQ_MODEL")),
+                OpenRouterProvider(api_key=self._resolve_key("openrouter_cloud", "OPENROUTER_API_KEY"), default_model=self._resolve_model("openrouter_cloud", "OPENROUTER_MODEL")),
+                GeminiProvider(api_key=self._resolve_key("gemini_cloud", "GEMINI_API_KEY"), default_model=self._resolve_model("gemini_cloud", "GEMINI_MODEL")),
             ]
         self._providers: dict[str, BaseCloudProvider] = {p.provider_id: p for p in providers}
 
-    def list_capabilities(self, *, now: Optional[datetime] = None) -> list[dict[str, Any]]:
-        out = []
+    def _resolve_key(self, provider_id: str, env_name: str) -> Optional[str]:
+        if self.secret_store is not None:
+            stored = self.secret_store.get_key(provider_id)
+            if stored:
+                return stored
+        return self._env_getter(env_name)
+
+    def _resolve_model(self, provider_id: str, env_name: str) -> Optional[str]:
+        if self.secret_store is not None:
+            meta = self.secret_store.read_meta().get(provider_id) or {}
+            m = str(meta.get("model") or "").strip()
+            if m:
+                return m
+        return self._env_getter(env_name)
+
+    def reload_from_store(self) -> None:
+        if self.secret_store is None:
+            return
+        meta_map = self.secret_store.read_meta()
         for pid, p in self._providers.items():
             caps = p.capabilities()
+            if caps.source_kind != "live_cloud":
+                continue
+            stored_key = self.secret_store.get_key(pid)
+            env_key = self._env_getter(caps.api_key_env)
+            effective_key = stored_key if stored_key else (env_key or "")
+            m = str((meta_map.get(pid) or {}).get("model") or "").strip() or (self._env_getter(caps.model_env) or "")
+            p.set_credentials(api_key=effective_key, default_model=m)
+
+    def get_provider(self, provider_id: str) -> Optional[BaseCloudProvider]:
+        return self._providers.get(provider_id)
+
+    def ordered_route(self, preferred_order: Optional[list[str]] = None) -> list[str]:
+        if self.secret_store is None:
+            return list(preferred_order or self._providers.keys())
+        meta = self.secret_store.read_meta()
+        enabled_pids = [pid for pid in self._providers if bool((meta.get(pid) or {}).get("enabled", True))]
+        enabled_pids.sort(key=lambda pid: int((meta.get(pid) or {}).get("priority", 99)))
+        if preferred_order:
+            for pid in preferred_order:
+                if pid not in enabled_pids and pid in self._providers and bool((meta.get(pid) or {}).get("enabled", True)):
+                    enabled_pids.append(pid)
+        return enabled_pids
+
+    def list_capabilities(self, *, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+        out = []
+        meta_map = self.secret_store.read_meta() if self.secret_store else {}
+        for pid, p in self._providers.items():
+            caps = p.capabilities()
+            m = meta_map.get(pid) or {}
+            src = getattr(p, "source_kind", caps.source_kind)
             out.append(
                 {
                     "provider_id": pid,
+                    "display_name": m.get("display_name", pid),
                     "configured": p.is_configured(),
+                    "key_source": ("dpapi_vault" if (self.secret_store and self.secret_store.has_key(pid)) else ("env" if p.is_configured() else "missing")),
                     "model_configured": bool(p._default_model),
+                    "model": p._default_model or "",
+                    "enabled": bool(m.get("enabled", True)),
+                    "priority": int(m.get("priority", 99)),
+                    "free_tier_only": bool(m.get("free_tier_only", True)),
                     "streaming": caps.streaming,
                     "model_discovery": caps.model_discovery,
                     "vision": caps.vision,
                     "free_tier": caps.free_tier_configured,
+                    "source_kind": src,
+                    "context_window": m.get("context_window") or caps.context_window,
+                    "last_success_at": m.get("last_success_at"),
+                    "last_latency_ms": m.get("last_latency_ms"),
+                    "last_error_code": m.get("last_error_code"),
                     "api_key_env": caps.api_key_env,
                     "model_env": caps.model_env,
                     "health": self.tracker.snapshot(pid, now=now),
                 }
             )
+        out.sort(key=lambda r: int(r.get("priority", 99)))
         return out
 
     async def generate_with_route(
@@ -195,6 +258,7 @@ class ProviderRegistry:
                 return
 
             caps = provider.capabilities()
+            src_kind = getattr(provider, "source_kind", caps.source_kind)
             try:
                 model_id = provider.resolve_model(req.model)
             except ProviderError as exc:
@@ -209,6 +273,7 @@ class ProviderRegistry:
                     "model": model_id,
                     "streaming": bool(caps.streaming),
                     "buffered": (not caps.streaming),
+                    "source_kind": src_kind,
                 },
             )
 

@@ -71,7 +71,7 @@ class _DelayedE2EStreamProvider(BaseCloudProvider):
     model_env = "GROQ_MODEL"
 
     def __init__(self, delay_sec: float = 0.16) -> None:
-        super().__init__(api_key="SYNTH_E2E_KEY", default_model="controlled-stream-fixture", free_tier=True)
+        super().__init__(api_key="SYNTH_E2E_KEY", default_model="controlled-stream-fixture", free_tier=True, source_kind="qa_fixture")
         self.delay_sec = delay_sec
         self.provider_first_delta_ms: float | None = None
         self.cancelled_seen = False
@@ -300,8 +300,8 @@ async def _drive_main_flows(
         # 1. Online + real-time WS /ws/tasks connected + AvatarHost + Provider pill
         await cdp.wait_for_js("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE')", 10.0, "ONLINE badge")
         await cdp.wait_for_js("document.querySelector('[data-testid=\"ws-badge\"]')?.textContent.includes('CONNECTED')", 8.0, "WS CONNECTED")
-        await cdp.wait_for_js("document.querySelector('[data-avatar-renderer=\"canvas-orb-2d\"]') !== null", 5.0, "AvatarHost 2D Orb")
-        await cdp.wait_for_js("document.querySelector('[data-testid=\"provider-status-pill\"]')?.textContent.includes('Cloud Ready: 1/1')", 5.0, "provider pill")
+        await cdp.wait_for_js("document.querySelector('[data-avatar-renderer=\"robot-3d\"], [data-avatar-renderer=\"canvas-orb-2d\"]') !== null", 8.0, "AvatarHost rendered")
+        await cdp.wait_for_js("document.querySelector('[data-testid=\"provider-status-pill\"]')?.textContent.includes('QA FIXTURE')", 5.0, "truthful QA fixture pill")
         results["01_online_ws_avatar_provider_pill"] = "PASS"
 
         # 2. Controlled full-stack Unicode/Hindi/multiline streaming through React renderer!

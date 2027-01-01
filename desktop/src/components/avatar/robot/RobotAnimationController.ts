@@ -230,6 +230,32 @@ export class RobotAnimationController {
         break;
       }
 
+      case 'response_ready':
+      case 'document_answer_ready':
+      case 'task_accepted': {
+        // Calm friendly acknowledgment — cyan ONLY (NEVER emerald VERIFIED_COMPLETE!)
+        torsoPosY = 1.035 + breath;
+        headRotX = Math.sin(Math.min(se, 0.8) * Math.PI * 1.5) * 0.04;
+        eyeIntensity = 1.95;
+        coreIntensity = 2.05;
+        coreSpeed = 1.0;
+        targetAccent = COLORS.cyanSoft;
+        break;
+      }
+
+      case 'verifying': {
+        torsoPosY = 1.03 + breath;
+        headRotX = -0.04;
+        coreSpeed = 2.8;
+        coreIntensity = 2.15;
+        targetAccent = COLORS.cyan;
+        break;
+      }
+
+      case 'failed':
+      case 'blocked':
+      case 'unverified':
+      case 'provider_unavailable':
       case 'error': {
         // Calm concerned expression — NO dramatic flashing
         torsoPosY = 1.015;

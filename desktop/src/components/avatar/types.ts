@@ -18,8 +18,16 @@ export type AvatarState =
   | 'speaking'
   | 'executing'
   | 'waiting_approval'
+  | 'verifying'
+  | 'response_ready'
+  | 'document_answer_ready'
+  | 'task_accepted'
   | 'success'
   | 'error'
+  | 'failed'
+  | 'blocked'
+  | 'unverified'
+  | 'provider_unavailable'
   | 'offline'
   | 'sleeping'
   | 'cancelled';
@@ -88,8 +96,16 @@ export const AVATAR_STATE_LABELS: Record<AvatarState, string> = {
   speaking: 'SPEAKING',
   executing: 'EXECUTING',
   waiting_approval: 'AWAITING APPROVAL',
-  success: 'VERIFIED OK',
+  verifying: 'VERIFYING',
+  response_ready: 'RESPONSE READY',
+  document_answer_ready: 'DOCUMENT ANSWER',
+  task_accepted: 'TASK ACCEPTED',
+  success: 'VERIFIED COMPLETE',
   error: 'ATTENTION • CHECK',
+  failed: 'FAILED',
+  blocked: 'BLOCKED',
+  unverified: 'UNVERIFIED',
+  provider_unavailable: 'PROVIDER UNAVAILABLE',
   offline: 'BACKEND OFFLINE',
   sleeping: 'SLEEPING',
   cancelled: 'CANCELLED',
@@ -100,14 +116,22 @@ export const AVATAR_STATE_PRIORITY: Record<AvatarState, number> = {
   idle: 2,
   boot: 3,
   attention: 4,
+  response_ready: 4,
+  document_answer_ready: 4,
   listening: 5,
+  task_accepted: 5,
   thinking: 6,
   streaming: 7,
   speaking: 7,
   executing: 8,
+  verifying: 8,
   waiting_approval: 9,
+  unverified: 9,
   cancelled: 10,
   success: 10,
+  blocked: 10,
+  provider_unavailable: 10,
+  failed: 11,
   error: 11,
   offline: 12,
 };

@@ -372,6 +372,52 @@ class ConversationEngine:
             ok = False
             provenance = "jarvis_core"
 
+        # Append semantic_state strictly derived from real evidence — NEVER fake VERIFIED_COMPLETE!
+        semantic_state = "RESPONSE_READY"
+        source_kind = "local_deterministic"
+        if provenance == "document_content":
+            semantic_state = "DOCUMENT_ANSWER_READY" if ok else "FAILED"
+            source_kind = "document_retrieval"
+        elif provenance == "document_validator":
+            semantic_state = "FAILED"
+            source_kind = "document_retrieval"
+        elif provenance == "provider_error":
+            semantic_state = "PROVIDER_UNAVAILABLE"
+            source_kind = "live_cloud"
+        elif provenance == "model_generated":
+            semantic_state = "RESPONSE_READY"
+            pid_used = str(data.get("provider_id") or "")
+            prov_obj = self.provider_registry.get_provider(pid_used) if self.provider_registry else None
+            source_kind = str(getattr(prov_obj, "source_kind", "live_cloud")) if prov_obj else "live_cloud"
+        elif provenance == "capability_boundary":
+            semantic_state = "BLOCKED"
+        elif task_dict is not None:
+            tst = str(task_dict.get("state") or "")
+            ev = task_dict.get("evidence") or {}
+            ev_passed = bool(ev.get("passed")) and str(ev.get("verified_by") or "").lower() not in {"", "llm", "assistant", "agent", "self"}
+            if tst == "completed" and ev_passed:
+                semantic_state = "VERIFIED_COMPLETE"
+            elif tst == "completed":
+                semantic_state = "UNVERIFIED"
+            elif tst == "running":
+                semantic_state = "EXECUTING"
+            elif tst == "verifying":
+                semantic_state = "VERIFYING"
+            elif tst == "awaiting_approval":
+                semantic_state = "AWAITING_APPROVAL"
+            elif tst in {"received", "validating", "planning", "ready", "waiting_for_device"}:
+                semantic_state = "TASK_ACCEPTED"
+            elif tst == "cancelled":
+                semantic_state = "CANCELLED"
+            elif tst == "blocked":
+                semantic_state = "BLOCKED"
+            elif tst == "unverified":
+                semantic_state = "UNVERIFIED"
+            else:
+                semantic_state = "FAILED"
+        elif not ok:
+            semantic_state = "FAILED"
+
         self.conversations.append_message(
             actor_ref=actor.actor_ref,
             conversation_id=cid,
@@ -386,6 +432,8 @@ class ConversationEngine:
             "route_reason": route.reason,
             "reply": reply,
             "provenance": provenance,
+            "semantic_state": semantic_state,
+            "source_kind": source_kind,
             "task": task_dict,
             "data": data,
         }
@@ -437,13 +485,24 @@ class ConversationEngine:
                     "conversation_id": res["conversation_id"],
                     "route": res["route"],
                     "provenance": res["provenance"],
+                    "semantic_state": res["semantic_state"],
+                    "source_kind": res["source_kind"],
                     "streaming": False,
                     "buffered": True,
                     "task": res.get("task"),
                 },
             )
             yield ("delta", {"text": res["reply"], "buffered": True})
-            yield ("done", {"ok": res["ok"], "conversation_id": res["conversation_id"], "provenance": res["provenance"]})
+            yield (
+                "done",
+                {
+                    "ok": res["ok"],
+                    "conversation_id": res["conversation_id"],
+                    "provenance": res["provenance"],
+                    "semantic_state": res["semantic_state"],
+                    "source_kind": res["source_kind"],
+                },
+            )
             return
 
         cid = self.conversations.ensure_conversation(actor_ref=actor.actor_ref, conversation_id=conversation_id)
@@ -473,11 +532,22 @@ class ConversationEngine:
 
         parts: list[str] = []
         persisted = False
+        stream_source_kind = "live_cloud"
 
         try:
             async for ev_type, payload in self.provider_registry.stream_with_route(list(cloud_route or []), req):
                 if ev_type == "meta":
-                    yield ("meta", {"conversation_id": cid, "route": route.category.value, "provenance": "model_generated", **payload})
+                    stream_source_kind = str(payload.get("source_kind") or "live_cloud")
+                    yield (
+                        "meta",
+                        {
+                            "conversation_id": cid,
+                            "route": route.category.value,
+                            "provenance": "model_generated",
+                            "semantic_state": "RESPONSE_READY",
+                            **payload,
+                        },
+                    )
                 elif ev_type == "delta":
                     chunk_txt = str(payload.get("text", ""))
                     if chunk_txt:
@@ -488,7 +558,7 @@ class ConversationEngine:
                     if partial:
                         self.conversations.append_message(actor_ref=actor.actor_ref, conversation_id=cid, role="assistant", content=partial, provenance="model_partial_cancelled")
                         persisted = True
-                    yield ("cancelled", {"conversation_id": cid, **payload})
+                    yield ("cancelled", {"conversation_id": cid, "semantic_state": "CANCELLED", **payload})
                     return
                 elif ev_type == "error":
                     partial = "".join(parts)
@@ -498,7 +568,7 @@ class ConversationEngine:
                         msg = f"Sir, cloud provider available nahi hai ({payload.get('code', 'ERROR')}). {payload.get('message', '')}".strip()
                         self.conversations.append_message(actor_ref=actor.actor_ref, conversation_id=cid, role="assistant", content=msg, provenance="provider_error")
                     persisted = True
-                    yield ("error", {"conversation_id": cid, **payload})
+                    yield ("error", {"conversation_id": cid, "semantic_state": "PROVIDER_UNAVAILABLE", "source_kind": stream_source_kind, **payload})
                     return
                 elif ev_type == "done":
                     full_text = "".join(parts)
@@ -506,7 +576,16 @@ class ConversationEngine:
                         full_text = full_text.strip().split()[0]
                     self.conversations.append_message(actor_ref=actor.actor_ref, conversation_id=cid, role="assistant", content=full_text, provenance="model_generated")
                     persisted = True
-                    yield ("done", {"conversation_id": cid, "provenance": "model_generated", **payload})
+                    yield (
+                        "done",
+                        {
+                            "conversation_id": cid,
+                            "provenance": "model_generated",
+                            "semantic_state": "RESPONSE_READY",
+                            "source_kind": stream_source_kind,
+                            **payload,
+                        },
+                    )
                     return
         finally:
             if not persisted and parts:

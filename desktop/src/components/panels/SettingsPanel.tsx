@@ -1,4 +1,5 @@
 import React from 'react';
+import { ProviderSettingsSection } from './ProviderSettingsSection';
 import type { DesktopMeta, DesktopPrefs, DeviceItem, DisplayMode, RendererPreference, TargetDevice } from '../../types';
 
 interface SettingsPanelProps {
@@ -51,6 +52,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             Reconnect &amp; Refresh
           </button>
         </div>
+
+        <ProviderSettingsSection onConfigChanged={onReconnect} />
 
         <div className="card">
           <strong>Avatar &amp; 3D Renderer</strong>

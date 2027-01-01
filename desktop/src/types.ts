@@ -137,6 +137,8 @@ export interface ChatResult {
   conversation_id: string;
   route: string;
   provenance: string;
+  semantic_state?: string;
+  source_kind?: string;
   reply: string;
   task?: TaskItem | null;
   data?: Record<string, unknown>;
@@ -179,16 +181,52 @@ export interface DocumentQAResult {
 
 export interface ProviderCapItem {
   provider_id: string;
+  display_name?: string;
   configured: boolean;
+  key_source?: string;
   model_configured: boolean;
+  model?: string;
+  enabled?: boolean;
+  priority?: number;
+  free_tier_only?: boolean;
   streaming: boolean;
+  model_discovery?: boolean;
+  vision?: boolean;
   free_tier: boolean;
+  source_kind?: string; // 'live_cloud' | 'qa_fixture' | 'mocked'
+  context_window?: number | null;
+  last_success_at?: string | null;
+  last_latency_ms?: number | null;
+  last_error_code?: string | null;
   api_key_env: string;
   model_env: string;
   health?: {
     state?: string;
+    circuit?: string;
+    cooldown_active?: boolean;
     consecutive_failures?: number;
   };
+}
+
+export interface ProviderConfigResponse {
+  paid_usage_enabled: boolean;
+  secret_storage_backend: string;
+  live_ready_count: number;
+  ai_configuration_required: boolean;
+  providers: ProviderCapItem[];
+}
+
+export interface CapabilityDashboardRow {
+  id: string;
+  name: string;
+  status: string;
+  evidence_level: string;
+  detail: string;
+}
+
+export interface CapabilityDashboardResponse {
+  checked_at: string;
+  capabilities: CapabilityDashboardRow[];
 }
 
 export interface MemorySearchItem {

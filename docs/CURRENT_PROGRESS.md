@@ -1,9 +1,10 @@
-# JARVIS v0.7.0 — Current Progress Checkpoint (Phase 06B-4 COMPLETE)
+# JARVIS v0.7.1 — Current Progress Checkpoint (Phase 06B-5 COMPLETE)
 
-- **Version:** Desktop + Core **`v0.7.0`** (`Electron 45.8.3` + `Three.js 0.188.0`)
-- **Completed `v0.7.0` Milestones:**
-  - Original articulated procedural 3D **J.A.R.V.I.S 08** robot (**`97` meshes, `77` geometries**, zero external assets, lazy-loaded `152.03 kB` gz chunk).
-  - 14-state blended animation engine (`AvatarStateController` + `RobotAnimationController`), cursor eye tracking, drag-to-rotate, Close-Up/Reset Pose, and automatic WebGL fallback to fixed 2D Canvas Orb.
-  - 6 professional desktop layouts (`hud`, `focus`, `cockpit`, `minimal`, `conversation`, `companion`) + upgraded frameless mini-robot desktop companion (`hud.html`).
-  - **16/16 screenshots** captured & visually inspected (4 bugs caught & fixed!).
-  - **`69/69` pytest PASS** (single clean run) + **`13/13` real Electron `45.8.3` 3D E2E PASS** (`889.64 ms` cold start, `447.28 MB` 3D RSS, `-15.41 MB` switch delta, `0` npm audit vulns).
+- **Version:** Desktop + Core **`v0.7.1`** (`Electron 45.8.3` + `Three.js 0.188.0` + `windows_dpapi` Vault)
+- **Completed `v0.7.1` Milestones:**
+  - Secure DPAPI-backed **AI Provider Settings UI** (`Groq` / `Google Gemini` / `OpenRouter`), masked input cleared on submit, `Discover Models`, `Test Conn`, `Test Gen`, enable/priority/free-tier-only guard, confirm-gated remove.
+  - Fixed false `VERIFIED OK`: ordinary chat → **`RESPONSE READY`**, document Q&A → **`DOCUMENT ANSWER`**, **`VERIFIED COMPLETE`** strictly verifier-only!
+  - Explicit provenance badges (`LIVE CLOUD` vs `QA FIXTURE` vs `LOCAL DETERMINISTIC` vs `DOCUMENT RETRIEVAL`) + `AI Configuration Required` default.
+  - Truthful 12-area **Capability Dashboard** (`/api/capabilities/dashboard`).
+  - Verified companion controls (mute/unmute, quick command, always-on-top, edge dock, click-through recovery, hide).
+  - **`72/72` pytest PASS** + **`18/18` Electron E2E PASS** + **`13/13` 3D/Companion E2E PASS** (`npm audit`: `0`).

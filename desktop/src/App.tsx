@@ -9,6 +9,7 @@ import { SettingsPanel } from './components/panels/SettingsPanel';
 import { jarvisClient } from './services/jarvisClient';
 import type {
   ActiveTab,
+  CapabilityDashboardRow,
   ConversationItem,
   ConversationMessage,
   DesktopMeta,
@@ -16,7 +17,6 @@ import type {
   DeviceItem,
   DisplayMode,
   DocumentAttachment,
-  OrbState,
   ProviderCapItem,
   SkillsResponse,
   TargetDevice,
@@ -25,7 +25,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.7.0',
+  desktopVersion: '0.7.1',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -54,7 +54,7 @@ export default function App() {
   const [meta, setMeta] = useState<DesktopMeta>(DEFAULT_META);
   const [prefs, setPrefs] = useState<DesktopPrefs>(DEFAULT_PREFS);
   const [activeTab, setActiveTab] = useState<ActiveTab>('chat');
-  const [orbState, setOrbState] = useState<OrbState>('idle');
+  const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const [caption, setCaption] = useState('Standing by, Sir. Backend check ho raha hai...');
   const [windowHidden, setWindowHidden] = useState(false);
   const [windowFocused, setWindowFocused] = useState(true);
@@ -73,6 +73,7 @@ export default function App() {
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [skillsResp, setSkillsResp] = useState<SkillsResponse | null>(null);
+  const [capabilityRows, setCapabilityRows] = useState<CapabilityDashboardRow[]>([]);
   const [providers, setProviders] = useState<ProviderCapItem[]>([]);
   const [channels, setChannels] = useState<Array<Record<string, unknown>>>([]);
   const [adapters, setAdapters] = useState<Record<string, unknown> | null>(null);
@@ -90,7 +91,7 @@ export default function App() {
   const [wsStatus, setWsStatus] = useState<string>('disconnected');
   const [chatError, setChatError] = useState<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
-  const streamMetaRef = useRef<{ convId?: string; prov?: string; buffered?: boolean; startAt?: number; ttftMs?: number }>({});
+  const streamMetaRef = useRef<{ convId?: string; prov?: string; sourceKind?: string; buffered?: boolean; startAt?: number; ttftMs?: number }>({});
 
   const updatePrefs = useCallback(async (partial: Partial<DesktopPrefs>) => {
     const next = await jarvisClient.savePrefs(partial);
@@ -114,7 +115,7 @@ export default function App() {
       setConnected(false);
       setBackendVersion(null);
       setConnError(h.message || h.errorCode || 'JARVIS Core backend offline.');
-      setOrbState('error');
+      setAvatarState('offline');
       setCaption('Backend offline ya unreachable hai. Reconnect try karein.');
       return;
     }
@@ -122,10 +123,11 @@ export default function App() {
     setBackendVersion(h.data.version);
     setConnError(null);
 
-    const [devR, taskR, skillR, provR, chR, adR, convR, sysR] = await Promise.all([
+    const [devR, taskR, skillR, capDashR, provR, chR, adR, convR, sysR] = await Promise.all([
       jarvisClient.devices(),
       jarvisClient.listTasks(30),
       jarvisClient.skills(),
+      jarvisClient.capabilitiesDashboard(),
       jarvisClient.providersCaps(),
       jarvisClient.channelsStatus(),
       jarvisClient.adaptersStatus(),
@@ -136,6 +138,7 @@ export default function App() {
     if (devR.ok && devR.data) setDevices(devR.data.devices || []);
     if (taskR.ok && taskR.data) setTasks(taskR.data.tasks || []);
     if (skillR.ok && skillR.data) setSkillsResp(skillR.data);
+    if (capDashR.ok && capDashR.data) setCapabilityRows(capDashR.data.capabilities || []);
     if (provR.ok && provR.data) setProviders(provR.data.providers || []);
     if (chR.ok && chR.data) setChannels(chR.data.channels || []);
     if (adR.ok && adR.data) setAdapters(adR.data);
@@ -148,7 +151,7 @@ export default function App() {
         availGb: tel.ram?.available_gb,
       });
     }
-    setOrbState((prev) => (prev === 'error' ? 'idle' : prev));
+    setAvatarState((prev) => (prev === 'error' || prev === 'offline' ? 'idle' : prev));
     setCaption((prev) => (prev.includes('offline') || prev.includes('check ho raha') ? `Connected to JARVIS Core v${h.data?.version}. Ready, Sir.` : prev));
   }, []);
 
@@ -181,12 +184,12 @@ export default function App() {
 
   useEffect(() => {
     void jarvisClient.setPetState(
-      !connected ? 'offline' : orbState,
+      !connected ? 'offline' : avatarState,
       prefs.displayMode.toUpperCase(),
       caption,
       tasks.some((t) => t.state === 'running') ? 55 : 0,
     );
-  }, [connected, orbState, prefs.displayMode, caption, tasks]);
+  }, [connected, avatarState, prefs.displayMode, caption, tasks]);
 
   useEffect(() => {
     const unsubVis = window.jarvisApi?.onVisibilityChange?.((hidden) => setWindowHidden(hidden));
@@ -218,6 +221,7 @@ export default function App() {
       if (ev.event === 'meta') {
         streamMetaRef.current.convId = String(d.conversation_id || '');
         streamMetaRef.current.prov = String(d.provenance || 'model_generated');
+        streamMetaRef.current.sourceKind = String(d.source_kind || '');
         streamMetaRef.current.buffered = Boolean(d.buffered);
         if (d.conversation_id) setActiveConversationId(String(d.conversation_id));
         setStreamStatus(d.buffered ? 'Buffered...' : 'Streaming...');
@@ -238,15 +242,27 @@ export default function App() {
         activeStreamIdRef.current = null;
         setSending(false);
         setStreamStatus(null);
-        setOrbState(d.ok === false ? 'idle' : 'success');
+        // TRUTHFUL SEMANTIC STATE: NEVER set 'success' (VERIFIED COMPLETE) for ordinary chat!
+        const sem = String(d.semantic_state || 'RESPONSE_READY').toUpperCase();
+        if (sem === 'VERIFIED_COMPLETE') setAvatarState('success');
+        else if (sem === 'DOCUMENT_ANSWER_READY') setAvatarState('document_answer_ready');
+        else if (sem === 'PROVIDER_UNAVAILABLE') setAvatarState('provider_unavailable');
+        else if (sem === 'BLOCKED') setAvatarState('blocked');
+        else if (sem === 'FAILED') setAvatarState('failed');
+        else if (sem === 'UNVERIFIED') setAvatarState('unverified');
+        else if (sem === 'CANCELLED') setAvatarState('cancelled');
+        else setAvatarState('response_ready');
         if (d.ok !== false) setLastResponseAt(new Date().toLocaleTimeString());
+        const srcTag = streamMetaRef.current.sourceKind && streamMetaRef.current.sourceKind !== 'local_deterministic' && streamMetaRef.current.sourceKind !== 'live_cloud'
+          ? ` • ${streamMetaRef.current.sourceKind}`
+          : '';
         setMessages((prev) =>
           prev.map((m) =>
             m.message_id === -999
               ? {
                   ...m,
                   message_id: Date.now(),
-                  provenance: `${String(d.provenance || streamMetaRef.current.prov || 'jarvis')}${streamMetaRef.current.ttftMs ? ` • TTFT ${streamMetaRef.current.ttftMs}ms` : ''}${streamMetaRef.current.buffered ? ' • buffered' : ' • stream'}`,
+                  provenance: `${String(d.provenance || streamMetaRef.current.prov || 'jarvis')}${srcTag}${streamMetaRef.current.ttftMs ? ` • TTFT ${streamMetaRef.current.ttftMs}ms` : ''}${streamMetaRef.current.buffered ? ' • buffered' : ' • stream'}`,
                 }
               : m,
           ),
@@ -256,7 +272,7 @@ export default function App() {
         activeStreamIdRef.current = null;
         setSending(false);
         setStreamStatus(null);
-        setOrbState('idle');
+        setAvatarState('cancelled');
         setCaption('Generation stopped by user.');
         setMessages((prev) =>
           prev.map((m) =>
@@ -269,7 +285,7 @@ export default function App() {
         setStreamStatus(null);
         const msg = String(d.message || d.code || 'Stream error');
         setChatError(msg);
-        setOrbState('error');
+        setAvatarState('provider_unavailable');
         setCaption(msg);
         setMessages((prev) => [
           ...prev.map((m) => (m.message_id === -999 ? { ...m, message_id: Date.now(), provenance: 'partial_error' } : m)),
@@ -315,7 +331,7 @@ export default function App() {
   }, [connected, windowHidden, wsStatus]);
 
   const handleEmergencyStop = async () => {
-    setOrbState('error');
+    setAvatarState('cancelled');
     setCaption('Emergency stop triggered — cancelling active JARVIS tasks...');
     const res = await jarvisClient.emergencyStop();
     if (res.ok) {
@@ -343,7 +359,7 @@ export default function App() {
     if (sending) return;
     setSending(true);
     setChatError(null);
-    setOrbState('thinking');
+    setAvatarState('thinking');
     setCaption(attachment ? `Reading ${attachment.filename}...` : `Processing (${prefs.defaultTarget})...`);
     if (!attachment) setLastPromptText(text);
 
@@ -362,7 +378,7 @@ export default function App() {
         if (!docRes.ok || !docRes.data) {
           const msg = docRes.message || docRes.errorCode || 'Document analysis failed.';
           setChatError(msg);
-          setOrbState('error');
+          setAvatarState('failed');
           setCaption(msg);
           setMessages((prev) => [...prev, { role: 'assistant', content: `Sir, document error: ${msg}`, provenance: 'error' }]);
           return;
@@ -373,9 +389,10 @@ export default function App() {
         if (d.injection_detected) replyLines.push('[Note: untrusted prompt-injection text ignored]');
         const replyText = replyLines.join('\n');
         setAttachment(null);
-        setOrbState(d.found === false ? 'idle' : 'success');
+        // DOCUMENT_ANSWER_READY — NEVER VERIFIED COMPLETE!
+        setAvatarState(d.found === false ? 'idle' : 'document_answer_ready');
         setLastResponseAt(new Date().toLocaleTimeString());
-        setCaption(`Document '${d.filename}' processed (${d.retrieval_method || 'deterministic'}).`);
+        setCaption(`Document '${d.filename}' answer ready (${d.retrieval_method || 'deterministic'}).`);
         setMessages((prev) => [...prev, { role: 'assistant', content: replyText, provenance: 'document_content' }]);
         return;
       }
@@ -398,7 +415,7 @@ export default function App() {
           setSending(false);
           setStreamStatus(null);
           setChatError(startRes.errorCode || 'STREAM_START_FAILED');
-          setOrbState('error');
+          setAvatarState('failed');
         }
         return;
       }
@@ -408,7 +425,7 @@ export default function App() {
         const msg = res.message || res.errorCode || 'Backend request failed.';
         setChatError(msg);
         if (res.errorCode === 'OFFLINE') setConnected(false);
-        setOrbState('error');
+        setAvatarState(res.errorCode === 'OFFLINE' ? 'offline' : 'failed');
         setCaption(msg);
         setMessages((prev) => [...prev, { role: 'assistant', content: `Sir, request fail hua (${res.errorCode || 'ERR'}): ${msg}`, provenance: 'error' }]);
         return;
@@ -417,7 +434,7 @@ export default function App() {
       const data = res.data;
       setActiveConversationId(data.conversation_id);
       setMessages((prev) => [...prev, { role: 'assistant', content: data.reply, provenance: data.provenance }]);
-      setOrbState(data.ok ? 'success' : 'idle');
+      setAvatarState(data.semantic_state === 'VERIFIED_COMPLETE' ? 'success' : (data.ok ? 'response_ready' : 'failed'));
       if (data.ok) setLastResponseAt(new Date().toLocaleTimeString());
       setCaption(data.reply.slice(0, 120));
       void refreshAll();
@@ -464,9 +481,9 @@ export default function App() {
             ? 'waiting_approval'
             : tasks.some((t) => t.state === 'running')
               ? 'executing'
-              : !bootDone && orbState === 'idle'
+              : !bootDone && avatarState === 'idle'
                 ? 'boot'
-                : orbState;
+                : avatarState;
 
   const handleStopStream = async () => {
     const sid = activeStreamIdRef.current;
@@ -478,15 +495,17 @@ export default function App() {
   };
 
   const handleRunQuickCommand = async (text: string, label: string) => {
-    setOrbState('executing');
+    setAvatarState('executing');
     setCaption(`Executing ${label} on ${prefs.defaultTarget}...`);
     const res = await jarvisClient.sendCommand(text, prefs.defaultTarget);
     if (!res.ok || !res.data) {
-      setOrbState('error');
+      setAvatarState('failed');
       setCaption(`${label} failed: ${res.message || res.errorCode}`);
       return;
     }
-    setOrbState(res.data.ok ? 'success' : 'error');
+    const ev = res.data.task?.evidence;
+    const isVerified = res.data.task?.state === 'completed' && ev?.passed === true;
+    setAvatarState(isVerified ? 'success' : (res.data.task?.state === 'blocked' ? 'blocked' : (res.data.ok ? 'response_ready' : 'unverified')));
     setCaption(res.data.reply);
     await refreshAll();
   };
@@ -673,7 +692,7 @@ export default function App() {
               }}
               onValidationError={(msg) => {
                 setChatError(msg);
-                setOrbState('error');
+                setAvatarState('error');
                 setCaption(msg);
               }}
             />
@@ -690,6 +709,7 @@ export default function App() {
             <MemorySkillsPanel
               mode={activeTab}
               skillsResp={skillsResp}
+              capabilityRows={capabilityRows}
               providers={providers}
               channels={channels}
               adapters={adapters}

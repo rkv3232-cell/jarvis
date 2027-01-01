@@ -34,12 +34,14 @@ interface ChatPanelProps {
 
 function provenanceBadge(prov?: string): string {
   if (!prov) return '';
-  if (prov.includes('model_generated')) return `☁️ Cloud • ${prov}`;
-  if (prov.includes('document_content')) return '📄 Document';
-  if (prov.includes('provider_error') || prov.includes('partial_error')) return '⚠️ Error';
-  if (prov.includes('cancelled')) return '⏹ Cancelled';
-  if (prov.includes('memory')) return '🧠 Memory';
-  return `⚡ Local • ${prov}`;
+  if (prov.includes('qa_fixture')) return `🧪 QA FIXTURE • ${prov}`;
+  if (prov.includes('mocked')) return `🧪 MOCKED • ${prov}`;
+  if (prov.includes('model_generated')) return `☁️ LIVE CLOUD • ${prov}`;
+  if (prov.includes('document_content')) return '📄 DOCUMENT RETRIEVAL';
+  if (prov.includes('provider_error') || prov.includes('partial_error')) return '⚠️ PROVIDER UNAVAILABLE';
+  if (prov.includes('cancelled')) return '⏹ CANCELLED';
+  if (prov.includes('memory')) return '🧠 MEMORY';
+  return `⚡ LOCAL DETERMINISTIC • ${prov}`;
 }
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -80,8 +82,20 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     return messages.filter((m) => m.content.toLowerCase().includes(q));
   }, [messages, searchQuery]);
 
-  const readyProviders = useMemo(
-    () => providers.filter((p) => p.configured && p.model_configured),
+  const liveReadyProviders = useMemo(
+    () =>
+      providers.filter(
+        (p) =>
+          p.source_kind === 'live_cloud' &&
+          p.enabled !== false &&
+          p.configured &&
+          p.model_configured &&
+          p.last_error_code !== 'INVALID_CREDENTIALS',
+      ),
+    [providers],
+  );
+  const qaFixtureProviders = useMemo(
+    () => providers.filter((p) => p.source_kind && p.source_kind !== 'live_cloud' && p.configured),
     [providers],
   );
   const activeConv = useMemo(
@@ -230,12 +244,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       <div style={{ padding: '6px 12px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
         <span
-          className={`pill mono ${readyProviders.length > 0 ? 'pill-ok' : 'pill-warn'}`}
+          className={`pill mono ${liveReadyProviders.length > 0 ? 'pill-ok' : 'pill-warn'}`}
           data-testid="provider-status-pill"
         >
-          {readyProviders.length > 0
-            ? `Cloud Ready: ${readyProviders.length}/${providers.length} (${readyProviders[0].provider_id})`
-            : `Cloud: 0/${providers.length || 3} ready`}
+          {liveReadyProviders.length > 0
+            ? `LIVE CLOUD: ${liveReadyProviders[0].provider_id}`
+            : qaFixtureProviders.length > 0
+              ? `QA FIXTURE (${qaFixtureProviders[0].provider_id}) • NO LIVE KEY`
+              : 'AI Configuration Required'}
         </span>
         {lastResponseAt && (
           <span className="muted mono" data-testid="last-response-time">
@@ -315,7 +331,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   <button
                     type="button"
                     className="btn"
-                    style={{ padding: '1px 6px', fontSize: 10 }}
+                    style={{ padding: '1px 6px', fontSize: 10, whiteSpace: 'nowrap', flexShrink: 0 }}
                     data-testid={`copy-msg-${idx}`}
                     onClick={() => void handleCopy(m.content, idx)}
                   >

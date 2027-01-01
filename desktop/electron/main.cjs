@@ -17,7 +17,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.7.0';
+const DESKTOP_VERSION = '0.7.1';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -132,6 +132,7 @@ const ALLOWED_ROUTE_PATTERNS = [
   { method: 'GET', re: /^\/ready$/ },
   { method: 'GET', re: /^\/api\/version$/ },
   { method: 'GET', re: /^\/api\/capabilities$/ },
+  { method: 'GET', re: /^\/api\/capabilities\/dashboard$/ },
   { method: 'POST', re: /^\/api\/commands$/ },
   { method: 'GET', re: /^\/api\/tasks(\?.*)?$/ },
   { method: 'GET', re: /^\/api\/tasks\/task-[a-zA-Z0-9-]+$/ },
@@ -141,6 +142,12 @@ const ALLOWED_ROUTE_PATTERNS = [
   { method: 'GET', re: /^\/api\/mesh\/health$/ },
   { method: 'GET', re: /^\/api\/providers\/status$/ },
   { method: 'GET', re: /^\/api\/providers\/capabilities$/ },
+  { method: 'GET', re: /^\/api\/providers\/config$/ },
+  { method: 'POST', re: /^\/api\/providers\/configure$/ },
+  { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/remove-key$/ },
+  { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/discover$/ },
+  { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/test-connection$/ },
+  { method: 'POST', re: /^\/api\/providers\/[a-z_]+\/test-generation$/ },
   { method: 'GET', re: /^\/api\/skills$/ },
   { method: 'GET', re: /^\/api\/system\/status$/ },
   { method: 'POST', re: /^\/api\/chat$/ },

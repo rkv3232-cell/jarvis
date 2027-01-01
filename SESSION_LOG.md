@@ -69,3 +69,10 @@
 - **Visual QA Loop (2 Rounds):** Captured & inspected all **16/16** screenshots (`docs/DESKTOP_SCREENSHOTS/`, gitignored); caught & fixed 4 real bugs (Low-Resource `ResizeObserver` black canvas, duplicate caption pill, companion antenna headroom, narrow-window pill clipping) + raised eyebrows.
 - **Verification & Metrics:** **`69/69` pytest PASS** (`52.89 s`, single clean run), **`13/13` Electron `45.8.3` 3D E2E PASS**, build **`3.40 s`**, cold start **`889.64 ms`**, warm start **`916.67 ms`**, 3D RSS **`447.28 MB`**, `3×` switch delta **`-15.41 MB`**, **`npm audit`: `0`**.
 - **Next Step:** Cloud free-tier key + RAJ PC cutover (`docs/NEXT_PHASE.md`).
+
+## 2027-01-01 — Night Agent (Laptop) — Phase 06B-5 (`v0.7.1` DPAPI Provider Vault, Truthful Status & Companion Closure)
+- **Windows DPAPI Provider Vault:** Built `providers/secret_store.py` (`win32crypt` encrypted at rest, zero plaintext keys), 6 authenticated REST routes in `core/api.py`, allowlisted in `main.cjs`, and `ProviderSettingsSection.tsx` inside Settings.
+- **Truthful Semantic Status & Provenance:** Eliminated false `VERIFIED OK` on chat/document replies (`RESPONSE_READY`, `DOCUMENT_ANSWER_READY`, `PROVIDER_UNAVAILABLE`, `VERIFIED_COMPLETE` strictly verifier-only). Added `source_kind` (`live_cloud` vs `qa_fixture` vs `mocked`) so fixtures never count as `live_ready_count`.
+- **Capabilities, SOUL & Companion Closure:** Added `GET /api/capabilities/dashboard` (12 honest areas) + UI; widened Hinglish patterns in `core/intent_router.py`; verified companion mute/unmute, quick command → main chat, always-on-top, edge dock, click-through recovery, and hide. Caught & fixed minor `Copy` button wrap in `ChatPanel.tsx`.
+- **Verification:** **`72/72` pytest PASS** (`46.49 s`), **`18/18` `e2e_electron_runner.py` PASS**, **`13/13` `e2e_v070_3d_runner.py` PASS**, **`npm audit`: `0`**. Live Cloud AI `LIVE_API` honestly **`BLOCKED`**.
+- **Next Step:** Live free-tier cloud smoke test + RAJ PC cutover (`docs/NEXT_PHASE.md`).

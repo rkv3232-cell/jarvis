@@ -15,6 +15,9 @@ open-skydive/
 *.pfx
 *.p12
 *secret*
+!providers/secret_store.py
+*.dpapi
+providers_config.json
 *token*.json
 *credential*
 firebase_sa.json

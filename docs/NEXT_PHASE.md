@@ -1,12 +1,15 @@
-# Next Engineering Phase (`v0.7.1` / RAJ PC Cutover)
+# Next Engineering Phase (`v0.7.2` — Live Cloud Smoke, Voice & RAJ PC Cutover)
 
-## Completed in `v0.7.0` (Phase 06B-4)
-- **Original Procedural 3D Robot (`J.A.R.V.I.S 08`):** Built modular `three@0.188.0` articulated robot (**`97` meshes / `77` geometries**, zero external downloads, lazy chunk `152.03 kB` gz, **`npm audit`: `0`**).
-- **14-State Animation Engine & Interactions:** Smooth damping, boot wave, blinking, cursor eye tracking, drag-to-rotate, Close-Up/Full View, Reset Pose, reduced-motion, and WebGL/context-loss fallback to 2D Canvas Orb.
-- **6 Desktop Layouts & Upgraded Mini-Robot Companion:** `hud`, `focus`, `cockpit`, `minimal`, `conversation`, `companion` + frameless mini-robot companion with quick command bar, bounds clamping, edge dock, click-through recovery, and zero duplicate WebGL.
-- **Visual QA & Regression:** All **16/16** screenshots captured & inspected (4 visual bugs found & fixed in Round 2!). **`69/69` pytest PASS** + **`13/13` Electron `45.8.3` 3D E2E PASS** (`889.64 ms` cold start, `447.28 MB` 3D RSS, `-15.41 MB` switch delta).
+## Completed in `v0.7.1` (Phase 06B-5)
+- **Windows DPAPI Secret Vault + AI Provider Settings UI:** `providers/secret_store.py` (`win32crypt`), `ProviderSettingsSection.tsx`, 6 authenticated REST routes, zero plaintext keys on disk/UI/logs.
+- **Truthful Semantic Status Model:** Eliminated false `VERIFIED OK` on ordinary chat & document replies (`RESPONSE_READY`, `DOCUMENT_ANSWER_READY`, `VERIFIED_COMPLETE` strictly verifier-only).
+- **Explicit Source Provenance:** `LIVE CLOUD` vs `QA FIXTURE` vs `MOCKED` vs `LOCAL DETERMINISTIC` vs `DOCUMENT RETRIEVAL` + `AI Configuration Required` banner.
+- **Truthful 12-Area Capability Dashboard** (`/api/capabilities/dashboard` + `MemorySkillsPanel.tsx`).
+- **Companion Controls Functional Closure:** Mute/unmute, quick command → main chat, always-on-top, edge dock, click-through recovery, clean hide verified in real Electron `45.8.3`.
+- **Verification:** **`72/72` pytest PASS**, **`18/18` `e2e_electron_runner.py` PASS**, **`13/13` `e2e_v070_3d_runner.py` PASS**, **`npm audit`: `0`**.
 
-## Recommended Next Work
-1. **Configure a valid free-tier cloud key** (`AIza...` Gemini, `gsk_...` Groq, or OpenRouter) via `scripts/configure_provider.py`, run `provider_doctor.py --probe`, then run 1 bounded `LIVE_API` streaming smoke test.
-2. **Optional Cloud STT/TTS push-to-talk wiring** (feeding genuine `audioLevel` into `Robot3DRenderer` mouth animation).
-3. **Portable Windows `.exe` packaging** (`electron-builder`) on RAJ PC (`E:`) + live `Laptop ↔ RAJ PC` E2E + single Telegram cutover + Python `pip-audit` check in CI.
+## Recommended Next Phase (`v0.7.2`)
+1. Owner enters a valid free-tier API key (`Groq` / `Gemini AIza...` / `OpenRouter`) via **Settings → AI Providers (Secure Vault)** → `Discover Models` → `Test Gen` → bounded `LIVE_API` Hinglish/streaming verification!
+2. Long soak test (`30×` renderer switches + `100` chat turns) to measure steady-state Chromium GC plateau.
+3. Optional cloud STT/TTS push-to-talk feeding genuine `audioLevel` into the 3D robot mouth.
+4. Portable `.exe` build on RAJ PC (`E:`), dual-machine `Laptop ↔ RAJ PC` live test, and single Telegram cutover.

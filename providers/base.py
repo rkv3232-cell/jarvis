@@ -79,6 +79,8 @@ class ProviderCapabilities:
     free_tier_configured: bool
     api_key_env: str
     model_env: str
+    source_kind: str = "live_cloud"  # 'live_cloud' | 'qa_fixture' | 'mocked'
+    context_window: Optional[int] = None
 
 
 @dataclass
@@ -217,6 +219,7 @@ class BaseCloudProvider(ABC):
     provider_id: str
     api_key_env: str
     model_env: str
+    source_kind: str = "live_cloud"
 
     def __init__(
         self,
@@ -227,6 +230,7 @@ class BaseCloudProvider(ABC):
         timeout_sec: float = 15.0,
         max_retries: int = 1,
         free_tier: bool = True,
+        source_kind: str = "live_cloud",
     ) -> None:
         self._api_key = (api_key or "").strip()
         self._default_model = (default_model or "").strip()
@@ -234,7 +238,14 @@ class BaseCloudProvider(ABC):
         self.timeout_sec = timeout_sec
         self.max_retries = max(0, min(int(max_retries), 3))
         self.free_tier = free_tier
+        self.source_kind = source_kind
         self._client: Optional[httpx.AsyncClient] = None
+
+    def set_credentials(self, *, api_key: Optional[str] = None, default_model: Optional[str] = None) -> None:
+        if api_key is not None:
+            self._api_key = api_key.strip()
+        if default_model is not None:
+            self._default_model = default_model.strip()
 
     def is_configured(self) -> bool:
         return bool(self._api_key)

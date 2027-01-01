@@ -72,7 +72,7 @@ def route_user_message(text: str, *, has_document: bool = False) -> IntentRoute:
             is_name_recall=True,
         )
 
-    if any(k in low for k in ("previous task", "pichhle task ka status", "last task status", "pichhla task kya")):
+    if any(k in low for k in ("previous task", "pichhle task ka status", "last task status", "pichhla task kya", "last task kya tha", "mera last task")):
         return IntentRoute(
             category=RouteCategory.DEVICE_STATUS,
             reason="last_task_status",
@@ -80,7 +80,7 @@ def route_user_message(text: str, *, has_document: bool = False) -> IntentRoute:
             is_last_task_status=True,
         )
 
-    if re.search(r"(?i)(pc\s+offline|raj\s+pc\s+online|is\s+pc\s+online)", raw):
+    if re.search(r"(?i)(pc\s+offline|raj\s+pc\s+online|is\s+pc\s+online|mera\s+pc\s+online)", raw):
         return IntentRoute(
             category=RouteCategory.DEVICE_STATUS,
             reason="pc_truth_check",
@@ -88,7 +88,7 @@ def route_user_message(text: str, *, has_document: bool = False) -> IntentRoute:
             is_pc_truth_check=True,
         )
 
-    if re.search(r"(?i)(isko\s+aur\s+short|aur\s+short\s+karo|make\s+it\s+shorter)", raw):
+    if re.search(r"(?i)(isko\s+aur\s+short|aur\s+short\s+karo|make\s+it\s+shorter|pichhle\s+answer\s+ko\s+short|short\s+karo)", raw):
         return IntentRoute(
             category=RouteCategory.CHAT,
             reason="shorten_last_reply",
@@ -153,7 +153,7 @@ def route_user_message(text: str, *, has_document: bool = False) -> IntentRoute:
             is_correction=is_correction,
         )
 
-    if any(k in low for k in ("tum kya kar sakte ho", "what can you do", "help", "capabilities")):
+    if any(k in low for k in ("tum kya kar sakte ho", "kya kya kar sakte", "kya-kya kar sakte", "what can you do", "help", "capabilities")):
         return IntentRoute(category=RouteCategory.CHAT, reason="capabilities_chat", single_word_requested=single_word)
 
     if any(k in low for k in ("uske bare mein", "detail mein batao", "tell me more", "explain further")):

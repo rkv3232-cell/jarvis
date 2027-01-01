@@ -1,19 +1,27 @@
 import React, { useState } from 'react';
-import type { MemorySearchItem, ProviderCapItem, SkillsResponse } from '../../types';
+import type { CapabilityDashboardRow, MemorySearchItem, ProviderCapItem, SkillsResponse } from '../../types';
 import { jarvisClient } from '../../services/jarvisClient';
 
 interface MemorySkillsPanelProps {
   mode: 'memory' | 'skills';
   skillsResp: SkillsResponse | null;
+  capabilityRows?: CapabilityDashboardRow[];
   providers: ProviderCapItem[];
   channels: Array<Record<string, unknown>>;
   adapters: Record<string, unknown> | null;
   onRefreshSkills: () => Promise<void>;
 }
 
+function capPillClass(status: string): string {
+  if (status === 'Live verified') return 'pill-ok';
+  if (status === 'Blocked' || status === 'Not supported' || status === 'Not installed') return 'pill-err';
+  return 'pill-warn';
+}
+
 export const MemorySkillsPanel: React.FC<MemorySkillsPanelProps> = ({
   mode,
   skillsResp,
+  capabilityRows = [],
   providers,
   channels,
   adapters,
@@ -102,41 +110,39 @@ export const MemorySkillsPanel: React.FC<MemorySkillsPanelProps> = ({
   return (
     <>
       <div className="panel-header">
-        <span className="panel-title">Skills &amp; Capabilities</span>
+        <span className="panel-title">Truthful Capabilities</span>
         <button type="button" className="btn" onClick={() => void onRefreshSkills()}>
           Refresh
         </button>
       </div>
       <div className="panel-scroll" data-testid="skills-panel">
         <div className="card">
-          <strong>Honest Rollup</strong>
+          <strong>System Capability Dashboard (12 Areas)</strong>
+          <span className="muted">Never marks mocked or imported modules as Live Verified.</span>
+        </div>
+
+        {capabilityRows.map((row) => (
+          <div key={row.id} className="card" data-testid={`cap-row-${row.id}`}>
+            <div className="card-row">
+              <strong>{row.name}</strong>
+              <span className={`pill mono ${capPillClass(row.status)}`}>{row.status.toUpperCase()}</span>
+            </div>
+            <div className="muted mono">evidence: {row.evidence_level}</div>
+            <div className="muted">{row.detail}</div>
+          </div>
+        ))}
+
+        <div className="card">
+          <strong>Registered Skills Rollup ({skillsResp?.total ?? 0})</strong>
           {skillsResp ? (
             <div className="muted">
-              Total: {skillsResp.total} • Handlers: {skillsResp.handler_registered_count} • Local Verified: {skillsResp.local_ready_count} •{' '}
+              Handlers: {skillsResp.handler_registered_count} • Local Verified: {skillsResp.local_ready_count} •{' '}
               <strong>Full Capability Ready: {skillsResp.full_capability_ready_count}/{skillsResp.total}</strong>
             </div>
           ) : (
             <span className="muted">Backend offline ya skills load nahi hue.</span>
           )}
         </div>
-
-        {(skillsResp?.skills || []).map((s) => (
-          <div key={s.name} className="card">
-            <div className="card-row">
-              <strong>{s.name}</strong>
-              <span className={`pill ${s.full_capability_ready ? 'pill-ok' : 'pill-warn'}`}>
-                {s.full_capability_ready ? 'FULL READY' : 'PARTIAL / EXT REQ'}
-              </span>
-            </div>
-            <div className="muted mono">scope: {s.scope}</div>
-            <div className="muted">Ops: {s.supported_operations.join(', ')}</div>
-            {s.missing_capabilities.length > 0 && (
-              <div className="muted" style={{ color: 'var(--warn)' }}>
-                Missing: {s.missing_capabilities.join(', ')}
-              </div>
-            )}
-          </div>
-        ))}
 
         <div className="card">
           <strong>Cloud Providers (Keys Hidden)</strong>
@@ -145,9 +151,9 @@ export const MemorySkillsPanel: React.FC<MemorySkillsPanelProps> = ({
           ) : (
             providers.map((p) => (
               <div key={p.provider_id} className="card-row muted">
-                <span className="mono">{p.provider_id}</span>
-                <span className={`pill ${p.configured ? 'pill-ok' : ''}`}>
-                  {p.configured ? 'KEY PRESENT' : 'UNCONFIGURED'}
+                <span className="mono">{p.provider_id} ({p.source_kind === 'live_cloud' ? 'LIVE' : String(p.source_kind || '').toUpperCase()})</span>
+                <span className={`pill mono ${p.configured && p.last_success_at ? 'pill-ok' : p.configured ? 'pill-warn' : ''}`}>
+                  {p.configured ? (p.last_success_at ? 'LIVE OK' : 'KEY PRESENT') : 'UNCONFIGURED'}
                 </span>
               </div>
             ))
@@ -163,7 +169,7 @@ export const MemorySkillsPanel: React.FC<MemorySkillsPanelProps> = ({
           ))}
           {adapters && (
             <div className="muted mono">
-              hermes installed={String((adapters.hermes as Record<string, unknown> | undefined)?.installed ?? false)} • openclaw installed=
+              hermes={String((adapters.hermes as Record<string, unknown> | undefined)?.installed ?? false)} • openclaw=
               {String((adapters.openclaw as Record<string, unknown> | undefined)?.installed ?? false)}
             </div>
           )}

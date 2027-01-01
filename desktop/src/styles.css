@@ -135,7 +135,8 @@ html, body, #root {
 }
 .orb-state-tag { display: block; font-size: 10px; font-weight: 800; letter-spacing: 0.14em; margin-bottom: 2px; color: var(--accent); }
 .orb-state-tag.state-success { color: var(--ok); }
-.orb-state-tag.state-error, .orb-state-tag.state-waiting_approval, .orb-state-tag.state-cancelled { color: var(--warn); }
+.orb-state-tag.state-response_ready, .orb-state-tag.state-document_answer_ready, .orb-state-tag.state-task_accepted { color: var(--accent-2); }
+.orb-state-tag.state-error, .orb-state-tag.state-failed, .orb-state-tag.state-blocked, .orb-state-tag.state-unverified, .orb-state-tag.state-provider_unavailable, .orb-state-tag.state-waiting_approval, .orb-state-tag.state-cancelled { color: var(--warn); }
 .orb-state-tag.state-offline { color: var(--danger); }
 .orb-caption-text { font-size: 12px; color: var(--text); line-height: 1.4; }
 
