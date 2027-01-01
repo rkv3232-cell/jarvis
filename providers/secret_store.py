@@ -31,6 +31,7 @@ _DEFAULT_PROVIDERS_META: dict[str, dict[str, Any]] = {
         "enabled": True,
         "priority": 1,
         "model": "",
+        "model_eligibility": "unknown",
         "free_tier_only": True,
         "context_window": None,
         "last_success_at": None,
@@ -42,6 +43,7 @@ _DEFAULT_PROVIDERS_META: dict[str, dict[str, Any]] = {
         "enabled": True,
         "priority": 2,
         "model": "",
+        "model_eligibility": "unknown",
         "free_tier_only": True,
         "context_window": None,
         "last_success_at": None,
@@ -53,6 +55,7 @@ _DEFAULT_PROVIDERS_META: dict[str, dict[str, Any]] = {
         "enabled": True,
         "priority": 3,
         "model": "",
+        "model_eligibility": "unknown",
         "free_tier_only": True,
         "context_window": None,
         "last_success_at": None,
@@ -158,14 +161,20 @@ class ProviderSecretStore:
                 "enabled",
                 "priority",
                 "model",
+                "model_eligibility",
                 "free_tier_only",
                 "context_window",
                 "last_success_at",
                 "last_latency_ms",
                 "last_error_code",
             }
+            old_model = str(all_meta[provider_id].get("model") or "").strip()
+            new_model = str(patch["model"]).strip() if "model" in patch else old_model
             for k, v in patch.items():
                 if k in allowed:
                     all_meta[provider_id][k] = v
+            # Changing model ALWAYS resets eligibility to 'unknown' unless explicitly re-validated in the same request!
+            if "model" in patch and new_model != old_model and "model_eligibility" not in patch:
+                all_meta[provider_id]["model_eligibility"] = "unknown"
             self.meta_path.write_text(json.dumps(all_meta, indent=2), encoding="utf-8")
             return dict(all_meta[provider_id])

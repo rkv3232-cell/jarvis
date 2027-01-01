@@ -295,8 +295,8 @@ def test_cloud_provider_full_api_chat_and_stream_path(tmp_path: Path) -> None:
     def _fail_429(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(429, json={"error": {"message": "Rate limited"}})
 
-    groq = GroqProvider(api_key="SYNTH_KEY", default_model="synth-groq-model", transport=httpx.MockTransport(_groq_handler))
-    gemini = GeminiProvider(api_key="SYNTH_KEY", default_model="synth-gem-model", transport=httpx.MockTransport(_fail_429))
+    groq = GroqProvider(api_key="SYNTH_KEY", default_model="synth-groq-model", free_tier=True, transport=httpx.MockTransport(_groq_handler))
+    gemini = GeminiProvider(api_key="SYNTH_KEY", default_model="synth-gem-model", free_tier=True, transport=httpx.MockTransport(_fail_429))
     openrouter = OpenRouterProvider(api_key=None, default_model=None)
     reg = ProviderRegistry(providers=[groq, gemini, openrouter], paid_usage_enabled=False)
 
@@ -309,7 +309,7 @@ def test_cloud_provider_full_api_chat_and_stream_path(tmp_path: Path) -> None:
     )
     headers = {"Authorization": "Bearer tok-cloud"}
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "0.7.1"
+        assert client.get("/api/version").json()["version"] == "0.7.2"
         r1 = client.post(
             "/api/chat",
             json={"text": "Aaj mera plan Hinglish mein explain karo.", "allow_cloud_chat": True},

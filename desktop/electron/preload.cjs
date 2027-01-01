@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('jarvisApi', {
   togglePet: (show) => ipcRenderer.invoke('jarvis:pet:toggle', Boolean(show)),
   setPetState: (state) => ipcRenderer.invoke('jarvis:pet:state', state),
   setPetOptions: (opts) => ipcRenderer.invoke('jarvis:pet:options', opts),
+  inspectPet: () => ipcRenderer.invoke('jarvis:pet:inspect'),
+  windowAction: (action) => ipcRenderer.invoke('jarvis:window:action', String(action || '')),
   onPetCommand: (cb) => {
     if (typeof cb !== 'function') return () => {};
     const handler = (_e, data) => cb(String((data && data.text) || ''));

@@ -154,9 +154,16 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
         </span>
       </div>
 
+      {cfg && cfg.ai_configuration_required && (
+        <div className="muted" style={{ color: 'var(--warn)', fontSize: 11 }} data-testid="first-run-ai-notice">
+          First-run setup: valid free-tier API key paste karein (chat mein nahi), Discover Models chalayein, phir Model Eligibility confirm karke Test Gen run karein.
+        </div>
+      )}
+
       {cfg && (
         <div className="muted mono">
           Storage: {cfg.secret_storage_backend} • Paid fallback: {cfg.paid_usage_enabled ? 'ON' : 'DISABLED'}
+          {cfg.budget ? ` • Budget: ${cfg.budget.requests_used}/${cfg.budget.max_requests} req, ${cfg.budget.tokens_used}/${cfg.budget.max_tokens} tok` : ''}
         </div>
       )}
 
@@ -220,6 +227,28 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
               {[1, 2, 3, 4, 5].map((n) => (
                 <option key={n} value={String(n)}>{n}</option>
               ))}
+            </select>
+          </div>
+
+          <div className="card-row">
+            <span>Model Eligibility</span>
+            <select
+              aria-label="Model eligibility"
+              data-testid="model-eligibility-select"
+              className="select-sm"
+              value={selected.model_eligibility || 'unknown'}
+              onChange={(e) => {
+                void jarvisClient
+                  .configureProvider({
+                    provider_id: selectedId,
+                    model_eligibility: e.target.value as 'verified_free' | 'unknown' | 'paid',
+                  })
+                  .then(() => Promise.all([load(), onConfigChanged()]));
+              }}
+            >
+              <option value="unknown">unknown (Blocked)</option>
+              <option value="verified_free">verified_free (Allowed)</option>
+              <option value="paid">paid (Blocked by Guard)</option>
             </select>
           </div>
 

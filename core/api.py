@@ -64,10 +64,11 @@ from memory.preference_store import PreferenceStore
 from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.base import ProviderError, ProviderRequest
+from providers.free_tier_policy import evaluate_model_eligibility
 from providers.provider_registry import ProviderRegistry
 from providers.secret_store import ProviderSecretStore
 
-CORE_VERSION = "0.7.1"
+CORE_VERSION = "0.7.2"
 
 
 class ProviderConfigureBody(BaseModel):
@@ -76,6 +77,7 @@ class ProviderConfigureBody(BaseModel):
     provider_id: str = Field(..., pattern="^(groq_cloud|gemini_cloud|openrouter_cloud)$")
     api_key: Optional[str] = Field(default=None, max_length=512)
     model: Optional[str] = Field(default=None, max_length=160)
+    model_eligibility: Optional[str] = Field(default=None, pattern="^(verified_free|unknown|paid)$")
     enabled: Optional[bool] = None
     priority: Optional[int] = Field(default=None, ge=1, le=10)
     free_tier_only: Optional[bool] = None
@@ -882,11 +884,13 @@ def create_app(
             and c.get("enabled")
             and c.get("configured")
             and c.get("model_configured")
+            and c.get("model_eligibility") == "verified_free"
             and c.get("last_error_code") not in {"INVALID_CREDENTIALS", "QUOTA_EXHAUSTED"}
         )
         return {
             "paid_usage_enabled": providers.paid_usage_enabled,
             "secret_storage_backend": secret_store.backend_name,
+            "budget": providers.budget.snapshot(),
             "live_ready_count": live_ready,
             "ai_configuration_required": live_ready == 0,
             "providers": caps,
@@ -905,6 +909,8 @@ def create_app(
             key_updated = True
         if body.model is not None:
             patch["model"] = body.model.strip()
+        if body.model_eligibility is not None:
+            patch["model_eligibility"] = body.model_eligibility
         if body.enabled is not None:
             patch["enabled"] = bool(body.enabled)
         if body.priority is not None:
@@ -977,8 +983,16 @@ def create_app(
         if prov is None:
             return JSONResponse(status_code=404, content={"ok": False, "error_code": "UNKNOWN_PROVIDER"})
         meta = secret_store.read_meta().get(provider_id) or {}
-        if bool(meta.get("free_tier_only", True)) and not prov.free_tier:
-            return JSONResponse(status_code=403, content={"ok": False, "error_code": "PAID_USAGE_DISABLED", "message": "Paid provider blocked by free-tier-only guard."})
+        elig_ok, elig_code, elig_msg = evaluate_model_eligibility(
+            eligibility=str(meta.get("model_eligibility") or ("verified_free" if prov.free_tier else "unknown")),
+            free_tier_only=bool(meta.get("free_tier_only", True)),
+            paid_usage_enabled=providers.paid_usage_enabled,
+        )
+        if not elig_ok:
+            return JSONResponse(status_code=403, content={"ok": False, "error_code": elig_code, "message": elig_msg})
+        bud_ok, bud_msg = providers.budget.can_consume(estimated_tokens=16)
+        if not bud_ok:
+            return JSONResponse(status_code=429, content={"ok": False, "error_code": "BUDGET_EXHAUSTED", "message": bud_msg})
         if not prov.is_configured():
             return JSONResponse(status_code=200, content={"ok": False, "provider_id": provider_id, "error_code": "MISSING_CREDENTIALS", "message": "API key configured nahi hai."})
         req = ProviderRequest(
@@ -991,6 +1005,7 @@ def create_app(
         try:
             resp = await prov.generate(req)
             now_iso = datetime.now(timezone.utc).isoformat()
+            providers.budget.record(requests=1, tokens=max(0, resp.usage.total_tokens or 16))
             secret_store.update_meta(
                 provider_id,
                 {"last_success_at": now_iso, "last_latency_ms": resp.latency_ms, "last_error_code": None},

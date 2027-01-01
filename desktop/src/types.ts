@@ -189,6 +189,7 @@ export interface ProviderCapItem {
   enabled?: boolean;
   priority?: number;
   free_tier_only?: boolean;
+  model_eligibility?: 'verified_free' | 'unknown' | 'paid';
   streaming: boolean;
   model_discovery?: boolean;
   vision?: boolean;
@@ -211,6 +212,12 @@ export interface ProviderCapItem {
 export interface ProviderConfigResponse {
   paid_usage_enabled: boolean;
   secret_storage_backend: string;
+  budget?: {
+    requests_used: number;
+    max_requests: number;
+    tokens_used: number;
+    max_tokens: number;
+  };
   live_ready_count: number;
   ai_configuration_required: boolean;
   providers: ProviderCapItem[];
@@ -250,7 +257,9 @@ export interface JarvisApiBridge {
   savePrefs: (partial: Partial<DesktopPrefs>) => Promise<DesktopPrefs>;
   togglePet: (show: boolean) => Promise<{ ok: boolean; open: boolean }>;
   setPetState: (state: { state: string; mode: string; caption?: string; progressPct?: number }) => Promise<{ ok: boolean }>;
-  setPetOptions?: (opts: { alwaysOnTop?: boolean; clickThrough?: boolean; dockEdge?: 'none' | 'left' | 'right' }) => Promise<{ ok: boolean }>;
+  setPetOptions?: (opts: { alwaysOnTop?: boolean; clickThrough?: boolean; dockEdge?: 'none' | 'left' | 'right'; x?: number; y?: number }) => Promise<{ ok: boolean }>;
+  inspectPet?: () => Promise<{ open: boolean; count: number; bounds?: { x: number; y: number; width: number; height: number }; alwaysOnTop?: boolean; clickThrough?: boolean; visible?: boolean; muted?: boolean }>;
+  windowAction?: (action: 'minimize' | 'restore') => Promise<{ ok: boolean; minimized?: boolean }>;
   onPetCommand?: (cb: (text: string) => void) => () => void;
   pickDocument: () => Promise<{
     ok: boolean;

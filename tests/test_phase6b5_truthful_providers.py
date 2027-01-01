@@ -90,12 +90,12 @@ def test_provider_config_api_zero_echo_and_qa_fixture_excluded(tmp_path: Path) -
     h = {"Authorization": "Bearer tok-cfg"}
     fake = "gsk_SYNTHFAKE_NO_ECHO_9999"
     with TestClient(app_empty) as client:
-        assert client.get("/api/version").json()["version"] == "0.7.1"
+        assert client.get("/api/version").json()["version"] == "0.7.2"
         c0 = client.get("/api/providers/config", headers=h).json()
         assert c0["ai_configuration_required"] is True
         assert c0["live_ready_count"] == 0
 
-        # Save key via API -> NEVER echoed back!
+        # Save key + model with default 'unknown' eligibility -> FAILS CLOSED (live_ready_count == 0)!
         r_save = client.post(
             "/api/providers/configure",
             json={"provider_id": "groq_cloud", "api_key": fake, "model": "example-model", "priority": 1, "free_tier_only": True},
@@ -103,10 +103,26 @@ def test_provider_config_api_zero_echo_and_qa_fixture_excluded(tmp_path: Path) -
         )
         assert r_save.status_code == 200
         assert fake not in r_save.text
+        c_unk = client.get("/api/providers/config", headers=h).json()
+        assert fake not in str(c_unk)
+        assert c_unk["live_ready_count"] == 0
+        assert c_unk["ai_configuration_required"] is True
+
+        # Explicitly mark model verified_free -> now eligible!
+        client.post(
+            "/api/providers/configure",
+            json={"provider_id": "groq_cloud", "model": "example-model", "model_eligibility": "verified_free"},
+            headers=h,
+        )
         c1 = client.get("/api/providers/config", headers=h).json()
-        assert fake not in str(c1)
         assert c1["live_ready_count"] == 1
         assert c1["ai_configuration_required"] is False
+
+        # Changing model resets eligibility back to 'unknown' (renewed validation required)!
+        client.post("/api/providers/configure", json={"provider_id": "groq_cloud", "model": "different-model"}, headers=h)
+        c2 = client.get("/api/providers/config", headers=h).json()
+        assert c2["live_ready_count"] == 0
+        assert next(p for p in c2["providers"] if p["provider_id"] == "groq_cloud")["model_eligibility"] == "unknown"
 
         # Removal requires confirmed=True
         assert client.post("/api/providers/groq_cloud/remove-key", json={"confirmed": False}, headers=h).status_code == 400

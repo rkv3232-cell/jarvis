@@ -12,6 +12,7 @@ from core.contracts import IncomingCommand, TargetDevice, UserIdentity
 from core.intent_router import RouteCategory, route_user_message
 from core.orchestrator import CommandOrchestrator
 from core.response_formatter import format_response
+from core.verification_policy import validate_completion_evidence
 from documents.document_qa import answer_document_question
 from documents.extractor import extract_document
 from documents.validator import DocumentValidationError
@@ -391,11 +392,12 @@ class ConversationEngine:
             source_kind = str(getattr(prov_obj, "source_kind", "live_cloud")) if prov_obj else "live_cloud"
         elif provenance == "capability_boundary":
             semantic_state = "BLOCKED"
+        elif route.is_last_task_status:
+            semantic_state = "RESPONSE_READY" if ok else "FAILED"
         elif task_dict is not None:
             tst = str(task_dict.get("state") or "")
-            ev = task_dict.get("evidence") or {}
-            ev_passed = bool(ev.get("passed")) and str(ev.get("verified_by") or "").lower() not in {"", "llm", "assistant", "agent", "self"}
-            if tst == "completed" and ev_passed:
+            is_verified, _reason = validate_completion_evidence(task_dict)
+            if tst == "completed" and is_verified:
                 semantic_state = "VERIFIED_COMPLETE"
             elif tst == "completed":
                 semantic_state = "UNVERIFIED"

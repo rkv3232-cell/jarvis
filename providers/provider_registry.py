@@ -17,6 +17,7 @@ from providers.base import (
 from providers.gemini_provider import GeminiProvider
 from providers.groq_provider import GroqProvider
 from providers.openrouter_provider import OpenRouterProvider
+from providers.free_tier_policy import UsageBudgetGuard, evaluate_model_eligibility
 from providers.provider_health import ProviderCircuitTracker
 from providers.secret_store import ProviderSecretStore
 from providers.usage_tracker import UsageTracker
@@ -32,12 +33,14 @@ class ProviderRegistry:
         paid_usage_enabled: bool = False,
         tracker: Optional[ProviderCircuitTracker] = None,
         usage: Optional[UsageTracker] = None,
+        budget: Optional[UsageBudgetGuard] = None,
         secret_store: Optional[ProviderSecretStore] = None,
         env_getter: Callable[[str], Optional[str]] = os.environ.get,
     ) -> None:
         self.paid_usage_enabled = paid_usage_enabled
         self.tracker = tracker or ProviderCircuitTracker()
         self.usage = usage or UsageTracker()
+        self.budget = budget or UsageBudgetGuard()
         self.secret_store = secret_store
         self._env_getter = env_getter
         if providers is None:
@@ -110,6 +113,7 @@ class ProviderRegistry:
                     "enabled": bool(m.get("enabled", True)),
                     "priority": int(m.get("priority", 99)),
                     "free_tier_only": bool(m.get("free_tier_only", True)),
+                    "model_eligibility": str(m.get("model_eligibility") or ("verified_free" if caps.free_tier_configured else "unknown")),
                     "streaming": caps.streaming,
                     "model_discovery": caps.model_discovery,
                     "vision": caps.vision,
@@ -147,13 +151,24 @@ class ProviderRegistry:
                     "Private context ko silently doosre provider par forward nahi kiya jata.",
                     provider_id=pid,
                 )
-            if not provider.free_tier and not self.paid_usage_enabled:
-                last_error = ProviderError(
-                    ProviderErrorCode.PAID_USAGE_DISABLED,
-                    f"{pid}: paid usage disabled by default.",
-                    provider_id=pid,
-                )
+            meta_entry = (self.secret_store.read_meta().get(pid) or {}) if self.secret_store else {}
+            if self.secret_store is not None and not bool(meta_entry.get("enabled", True)):
+                last_error = ProviderError(ProviderErrorCode.PROVIDER_UNAVAILABLE, f"{pid}: disabled by owner.", provider_id=pid)
                 continue
+            free_only = bool(meta_entry.get("free_tier_only", True))
+            elig = str(meta_entry.get("model_eligibility") or ("verified_free" if provider.free_tier else "unknown"))
+            elig_ok, elig_code, elig_msg = evaluate_model_eligibility(
+                eligibility=elig,
+                free_tier_only=free_only,
+                paid_usage_enabled=self.paid_usage_enabled,
+            )
+            if not elig_ok:
+                err_code = ProviderErrorCode.PRICING_UNVERIFIED if elig_code == "PRICING_UNVERIFIED" else ProviderErrorCode.PAID_USAGE_DISABLED
+                last_error = ProviderError(err_code, f"{pid}: {elig_msg}", provider_id=pid)
+                continue
+            bud_ok, bud_msg = self.budget.can_consume(estimated_tokens=request.max_tokens)
+            if not bud_ok:
+                raise ProviderError(ProviderErrorCode.BUDGET_EXHAUSTED, f"{pid}: {bud_msg}", provider_id=pid)
             if not provider.is_configured():
                 last_error = ProviderError(
                     ProviderErrorCode.MISSING_CREDENTIALS,
@@ -175,6 +190,7 @@ class ProviderRegistry:
                 resp = await provider.generate(request)
                 self.tracker.record_success(pid, now=now)
                 self.usage.record(pid, resp.usage)
+                self.budget.record(requests=1, tokens=max(0, resp.usage.total_tokens or request.max_tokens))
                 return resp
             except ProviderError as exc:
                 if exc.code == ProviderErrorCode.CANCELLED:
@@ -229,13 +245,25 @@ class ProviderRegistry:
                 )
                 yield ("error", err.to_dict())
                 return
-            if not provider.free_tier and not self.paid_usage_enabled:
-                last_error = ProviderError(
-                    ProviderErrorCode.PAID_USAGE_DISABLED,
-                    f"{pid}: paid usage disabled by default.",
-                    provider_id=pid,
-                )
+            meta_entry = (self.secret_store.read_meta().get(pid) or {}) if self.secret_store else {}
+            if self.secret_store is not None and not bool(meta_entry.get("enabled", True)):
+                last_error = ProviderError(ProviderErrorCode.PROVIDER_UNAVAILABLE, f"{pid}: disabled by owner.", provider_id=pid)
                 continue
+            free_only = bool(meta_entry.get("free_tier_only", True))
+            elig = str(meta_entry.get("model_eligibility") or ("verified_free" if provider.free_tier else "unknown"))
+            elig_ok, elig_code, elig_msg = evaluate_model_eligibility(
+                eligibility=elig,
+                free_tier_only=free_only,
+                paid_usage_enabled=self.paid_usage_enabled,
+            )
+            if not elig_ok:
+                err_code = ProviderErrorCode.PRICING_UNVERIFIED if elig_code == "PRICING_UNVERIFIED" else ProviderErrorCode.PAID_USAGE_DISABLED
+                last_error = ProviderError(err_code, f"{pid}: {elig_msg}", provider_id=pid)
+                continue
+            bud_ok, bud_msg = self.budget.can_consume(estimated_tokens=req.max_tokens)
+            if not bud_ok:
+                yield ("error", ProviderError(ProviderErrorCode.BUDGET_EXHAUSTED, f"{pid}: {bud_msg}", provider_id=pid).to_dict())
+                return
             if not provider.is_configured():
                 last_error = ProviderError(
                     ProviderErrorCode.MISSING_CREDENTIALS,
@@ -313,6 +341,7 @@ class ProviderRegistry:
                     )
 
                 self.tracker.record_success(pid, now=now)
+                self.budget.record(requests=1, tokens=max(0, total_chars // 4))
                 yield (
                     "done",
                     {

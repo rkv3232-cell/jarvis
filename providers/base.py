@@ -29,6 +29,8 @@ class ProviderErrorCode(str, Enum):
     MALFORMED_RESPONSE = "MALFORMED_RESPONSE"
     EMPTY_RESPONSE = "EMPTY_RESPONSE"
     CANCELLED = "CANCELLED"
+    PRICING_UNVERIFIED = "PRICING_UNVERIFIED"
+    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
     PAID_USAGE_DISABLED = "PAID_USAGE_DISABLED"
     PRIVACY_REROUTE_BLOCKED = "PRIVACY_REROUTE_BLOCKED"
     BAD_REQUEST = "BAD_REQUEST"
@@ -229,7 +231,7 @@ class BaseCloudProvider(ABC):
         transport: Optional[httpx.AsyncBaseTransport] = None,
         timeout_sec: float = 15.0,
         max_retries: int = 1,
-        free_tier: bool = True,
+        free_tier: bool = False,
         source_kind: str = "live_cloud",
     ) -> None:
         self._api_key = (api_key or "").strip()

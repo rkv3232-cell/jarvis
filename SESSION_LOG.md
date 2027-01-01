@@ -76,3 +76,12 @@
 - **Capabilities, SOUL & Companion Closure:** Added `GET /api/capabilities/dashboard` (12 honest areas) + UI; widened Hinglish patterns in `core/intent_router.py`; verified companion mute/unmute, quick command → main chat, always-on-top, edge dock, click-through recovery, and hide. Caught & fixed minor `Copy` button wrap in `ChatPanel.tsx`.
 - **Verification:** **`72/72` pytest PASS** (`46.49 s`), **`18/18` `e2e_electron_runner.py` PASS**, **`13/13` `e2e_v070_3d_runner.py` PASS**, **`npm audit`: `0`**. Live Cloud AI `LIVE_API` honestly **`BLOCKED`**.
 - **Next Step:** Live free-tier cloud smoke test + RAJ PC cutover (`docs/NEXT_PHASE.md`).
+
+
+## 2027-01-01 — Night Agent (Laptop) — Phase 06B-6 (`v0.7.2` Strict Free-Tier Policy, Trusted Verifier, OS Companion Proof & Soak)
+- **Strict Free-Tier & Budgets (`providers/free_tier_policy.py`):** Flipped `BaseCloudProvider.__init__` default to `free_tier=False`; `unknown` fails closed (`PRICING_UNVERIFIED`), `paid` blocked (`PAID_USAGE_DISABLED`), model change resets eligibility to `unknown`, `UsageBudgetGuard` (`20 req / 16k tok`) enforced on generate/stream/test-generation.
+- **Trusted Verifier Registry (`core/verification_policy.py`):** Explicit `TRUSTED_VERIFIERS` allowlist checking `state=completed`, `passed=True`, `task_id`, `device_id`, and non-stale `verified_at >= created_at`; read-only `is_last_task_status` returns `RESPONSE_READY`.
+- **First-Run UX & OS Companion IPC:** Added `AI setup required` banner, `Model Eligibility` selector, budget readout, `jarvis:pet:inspect`, `jarvis:window:action` (`minimize`/`restore`), and explicit `{x, y}` bounds positioning.
+- **Natural Hinglish Routing:** Added natural `"Mera naam <X> hai."`, `"Isko short mein batao."`, and `"PC online hai kya?"` patterns in `core/intent_router.py` + verified cross-actor store isolation.
+- **Verification & Metrics:** **`75/75` pytest PASS** (`42.94 s`), **`14/14` `e2e_soak_stability.py` PASS** (`100` local chats in `1.65 s`, `0.0%` idle root CPU, `35 FPS`, `0` remaining children, `401.11 MB` baseline → `560.75 MB` peak on `30×` rapid `3D ↔ 2D` remounts → `523.14 MB` settled; GPU process `+127.95 MB` climb tracked for Phase 06B-7), **`13/13` `e2e_v070_3d_runner.py` PASS**, **`18/18` `e2e_electron_runner.py` PASS**, **`npm audit`: `0`**. Live Cloud AI `LIVE_API` honestly **`BLOCKED`**.
+- **Next Step:** Phase 06B-7 visual upgrade, GPU context reuse & live cloud smoke (`docs/NEXT_PHASE.md`).

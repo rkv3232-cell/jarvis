@@ -239,6 +239,7 @@ def test_cloud_providers_errors_discovery_streaming_cancellation_and_circuit() -
         groq = GroqProvider(
             api_key="synthetic-key",
             default_model="mock-model-a",
+            free_tier=True,
             transport=httpx.MockTransport(groq_handler),
             max_retries=0,
         )
@@ -278,7 +279,7 @@ def test_cloud_providers_errors_discovery_streaming_cancellation_and_circuit() -
                 },
             )
 
-        gem = GeminiProvider(api_key="synthetic-gem", default_model="mock-gem", transport=httpx.MockTransport(gemini_handler))
+        gem = GeminiProvider(api_key="synthetic-gem", default_model="mock-gem", free_tier=True, transport=httpx.MockTransport(gemini_handler))
         gem_resp = await gem.generate(ProviderRequest(messages=[{"role": "user", "content": "ping"}]))
         assert gem_resp.text == "OK"
 
@@ -471,7 +472,7 @@ def test_five_runtime_bound_skills_and_v03_endpoints(tmp_path: Path) -> None:
     headers = {"Authorization": f"Bearer {token}"}
 
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "0.7.1"
+        assert client.get("/api/version").json()["version"] == "0.7.2"
         sk = client.get("/api/skills", headers=headers).json()
         assert sk["handler_registered_count"] == 10
         assert sk["runtime_ready_count"] == 10  # research-brief supports RSS/Atom & approved URLs in v0.5.0

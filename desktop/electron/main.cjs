@@ -17,7 +17,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.7.1';
+const DESKTOP_VERSION = '0.7.2';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -68,6 +68,7 @@ const config = {
 
 let mainWindow = null;
 let petWindow = null;
+let petClickThroughState = false;
 let isMuted = false;
 
 function getPrefsPath() {
@@ -290,6 +291,9 @@ function createPetWindow() {
   });
   if (prefs.petClickThrough) {
     petWindow.setIgnoreMouseEvents(true, { forward: true });
+    petClickThroughState = true;
+  } else {
+    petClickThroughState = false;
   }
   lockDownNavigation(petWindow);
   petWindow.loadFile(path.join(__dirname, 'hud.html'));
@@ -406,7 +410,16 @@ ipcMain.handle('jarvis:pet:options', (_event, opts) => {
     return { ok: true };
   }
   if (typeof opts.alwaysOnTop === 'boolean') petWindow.setAlwaysOnTop(opts.alwaysOnTop);
-  if (typeof opts.clickThrough === 'boolean') petWindow.setIgnoreMouseEvents(opts.clickThrough, { forward: true });
+  if (typeof opts.clickThrough === 'boolean') {
+    petWindow.setIgnoreMouseEvents(opts.clickThrough, { forward: true });
+    petClickThroughState = opts.clickThrough;
+  }
+  if (typeof opts.x === 'number' && typeof opts.y === 'number') {
+    const [bw, bh] = petWindow.getSize();
+    const p = clampPetPosition(opts.x, opts.y, bw, bh, 'none');
+    petWindow.setPosition(p.x, p.y);
+    savePrefs({ petX: p.x, petY: p.y });
+  }
   if (['none', 'left', 'right'].includes(opts.dockEdge) && opts.dockEdge !== 'none') {
     const [bx, by] = petWindow.getPosition();
     const [bw, bh] = petWindow.getSize();
@@ -415,6 +428,31 @@ ipcMain.handle('jarvis:pet:options', (_event, opts) => {
     savePrefs({ petX: p.x, petY: p.y, petDockEdge: opts.dockEdge });
   }
   return { ok: true };
+});
+
+ipcMain.handle('jarvis:pet:inspect', () => {
+  const open = Boolean(petWindow && !petWindow.isDestroyed());
+  if (!open) return { open: false, count: 0 };
+  const b = petWindow.getBounds();
+  return {
+    open: true,
+    count: 1,
+    bounds: b,
+    alwaysOnTop: Boolean(petWindow.isAlwaysOnTop()),
+    clickThrough: Boolean(petClickThroughState),
+    visible: Boolean(petWindow.isVisible()),
+    muted: Boolean(isMuted),
+  };
+});
+
+ipcMain.handle('jarvis:window:action', (_event, action) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  if (action === 'minimize') mainWindow.minimize();
+  else if (action === 'restore') {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+  }
+  return { ok: true, minimized: mainWindow.isMinimized() };
 });
 
 ipcMain.handle('jarvis:doc:pick', async () => {

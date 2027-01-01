@@ -26,7 +26,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.7.1',
+  desktopVersion: '0.7.2',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -182,6 +182,7 @@ export const jarvisClient = {
     provider_id: string;
     api_key?: string;
     model?: string;
+    model_eligibility?: 'verified_free' | 'unknown' | 'paid';
     enabled?: boolean;
     priority?: number;
     free_tier_only?: boolean;
