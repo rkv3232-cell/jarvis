@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ConversationItem,
   ConversationMessage,
   DocumentAttachment,
+  ProviderCapItem,
   TargetDevice,
 } from '../../types';
 import { jarvisClient } from '../../services/jarvisClient';
@@ -13,17 +14,32 @@ interface ChatPanelProps {
   activeConversationId: string | null;
   target: TargetDevice;
   sending: boolean;
+  processingAttachment?: boolean;
   errorBanner: string | null;
   attachment: DocumentAttachment | null;
   allowCloudChat: boolean;
+  providers?: ProviderCapItem[];
+  lastResponseAt?: string | null;
   onToggleCloudChat: (next: boolean) => void;
   onAttach: (doc: DocumentAttachment | null) => void;
   onSend: (text: string) => Promise<void>;
+  onRetryLast?: () => Promise<void>;
   onStopStream?: () => Promise<void>;
   streamStatus?: string | null;
   onSelectConversation: (convId: string) => Promise<void>;
+  onRenameConversation?: (convId: string, title: string) => Promise<boolean>;
   onNewConversation: () => void;
   onValidationError: (msg: string) => void;
+}
+
+function provenanceBadge(prov?: string): string {
+  if (!prov) return '';
+  if (prov.includes('model_generated')) return `☁️ Cloud • ${prov}`;
+  if (prov.includes('document_content')) return '📄 Document';
+  if (prov.includes('provider_error') || prov.includes('partial_error')) return '⚠️ Error';
+  if (prov.includes('cancelled')) return '⏹ Cancelled';
+  if (prov.includes('memory')) return '🧠 Memory';
+  return `⚡ Local • ${prov}`;
 }
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -32,27 +48,58 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   activeConversationId,
   target,
   sending,
+  processingAttachment = false,
   errorBanner,
   attachment,
   allowCloudChat,
+  providers = [],
+  lastResponseAt,
   onToggleCloudChat,
   onAttach,
   onSend,
+  onRetryLast,
   onStopStream,
   streamStatus,
   onSelectConversation,
+  onRenameConversation,
   onNewConversation,
   onValidationError,
 }) => {
   const [draft, setDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
 
   const filteredMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return messages;
     return messages.filter((m) => m.content.toLowerCase().includes(q));
   }, [messages, searchQuery]);
+
+  const readyProviders = useMemo(
+    () => providers.filter((p) => p.configured && p.model_configured),
+    [providers],
+  );
+  const activeConv = useMemo(
+    () => conversations.find((c) => c.conversation_id === activeConversationId) || null,
+    [conversations, activeConversationId],
+  );
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [filteredMessages, sending]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
 
   const handleSubmit = async () => {
     if (sending) return;
@@ -61,8 +108,33 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       onValidationError('Empty command rejected — please enter a message or question.');
       return;
     }
+    stickToBottomRef.current = true;
     setDraft('');
     await onSend(trimmed);
+  };
+
+  const handleCopy = async (content: string, idx: number) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx((prev) => (prev === idx ? null : prev)), 1500);
+    } catch {
+      onValidationError('Clipboard copy permission unavailable.');
+    }
+  };
+
+  const handleSaveRename = async () => {
+    if (!activeConversationId || !onRenameConversation) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      onValidationError('Conversation name cannot be empty.');
+      return;
+    }
+    const ok = await onRenameConversation(activeConversationId, trimmed);
+    if (ok) {
+      setRenaming(false);
+      setRenameDraft('');
+    }
   };
 
   const handlePickNative = async () => {
@@ -96,7 +168,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   return (
     <>
       <div className="panel-header">
-        <span className="panel-title">Chat &amp; Documents</span>
+        <span className="panel-title">Chat &amp; Docs</span>
         <div className="toolbar-group">
           <button type="button" className="btn" onClick={onNewConversation}>
             + New
@@ -116,7 +188,60 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </option>
             ))}
           </select>
+          {activeConversationId && onRenameConversation && !renaming && (
+            <button
+              type="button"
+              className="btn"
+              data-testid="conv-rename-open-btn"
+              onClick={() => {
+                setRenameDraft(activeConv?.title || '');
+                setRenaming(true);
+              }}
+            >
+              Rename
+            </button>
+          )}
         </div>
+      </div>
+
+      {renaming && activeConversationId && (
+        <div style={{ padding: '6px 12px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6 }}>
+          <input
+            type="text"
+            className="input"
+            aria-label="New conversation title"
+            data-testid="conv-rename-input"
+            placeholder="Enter conversation title..."
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void handleSaveRename();
+              if (e.key === 'Escape') setRenaming(false);
+            }}
+          />
+          <button type="button" className="btn btn-active" data-testid="conv-rename-save-btn" onClick={() => void handleSaveRename()}>
+            Save
+          </button>
+          <button type="button" className="btn" onClick={() => setRenaming(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+
+      <div style={{ padding: '6px 12px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+        <span
+          className={`pill mono ${readyProviders.length > 0 ? 'pill-ok' : 'pill-warn'}`}
+          data-testid="provider-status-pill"
+        >
+          {readyProviders.length > 0
+            ? `Cloud Ready: ${readyProviders.length}/${providers.length} (${readyProviders[0].provider_id})`
+            : `Cloud: 0/${providers.length || 3} ready`}
+        </span>
+        {lastResponseAt && (
+          <span className="muted mono" data-testid="last-response-time">
+            Last OK: {lastResponseAt}
+          </span>
+        )}
       </div>
 
       <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6 }}>
@@ -135,10 +260,33 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         )}
       </div>
 
-      <div className="panel-scroll" data-testid="chat-messages">
+      <div
+        className="panel-scroll"
+        data-testid="chat-messages"
+        ref={scrollRef}
+        onScroll={handleScroll}
+      >
         {errorBanner && (
           <div className="card" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }} role="alert">
-            <span className="muted" style={{ color: 'var(--danger)' }}>{errorBanner}</span>
+            <div className="card-row">
+              <span className="muted" style={{ color: 'var(--danger)' }}>{errorBanner}</span>
+              {onRetryLast && messages.some((m) => m.role === 'user') && !sending && (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="retry-last-btn"
+                  onClick={() => void onRetryLast()}
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {processingAttachment && (
+          <div className="card" data-testid="doc-processing-indicator">
+            <span className="mono muted">⏳ Extracting &amp; analyzing document content...</span>
           </div>
         )}
 
@@ -158,9 +306,22 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           filteredMessages.map((m, idx) => (
             <div key={m.message_id ?? idx} className={`msg-bubble ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
               <div>{m.content}</div>
-              <div className="msg-meta">
-                {m.role === 'user' ? 'Sir' : 'JARVIS'}
-                {m.provenance ? ` • ${m.provenance}` : ''}
+              <div className="msg-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span>
+                  {m.role === 'user' ? 'Sir' : 'JARVIS'}
+                  {m.provenance ? ` • ${provenanceBadge(m.provenance)}` : ''}
+                </span>
+                {m.role === 'assistant' && m.content && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '1px 6px', fontSize: 10 }}
+                    data-testid={`copy-msg-${idx}`}
+                    onClick={() => void handleCopy(m.content, idx)}
+                  >
+                    {copiedIdx === idx ? 'Copied' : 'Copy'}
+                  </button>
+                )}
               </div>
             </div>
           ))

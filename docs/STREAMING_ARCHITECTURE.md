@@ -1,6 +1,6 @@
-# JARVIS v0.6.1 — Progressive Streaming Architecture
+# JARVIS v0.6.2 — Progressive Streaming Architecture
 
-## End-to-End Pipeline (Replaced v0.6.0 Buffered 48-Char Split!)
+## End-to-End Pipeline (Verified Through Electron `45.8.3` React Renderer)
 ```text
 Cloud Provider SSE (Groq / OpenRouter / Gemini)
   -> ProviderRegistry.stream_with_route()    # incremental yield + TTFT + cancel_event + mid-stream guard
@@ -8,18 +8,18 @@ Cloud Provider SSE (Groq / OpenRouter / Gemini)
   -> FastAPI POST /api/chat/stream           # real SSE StreamingResponse + request.is_disconnected() cancel
   -> Electron main.cjs (AbortController map) # streams raw bytes -> parses SSE frames immediately
   -> preload.cjs (contextBridge)             # restricted jarvis:stream-event channel (zero secrets)
-  -> React ChatPanel.tsx                     # live delta append + TTFT badge + Stop Gen button
+  -> React ChatPanel.tsx                     # live delta append + TTFT badge + Stop Gen + Copy + Auto-scroll
 ```
 
-## Event Contract
-- `event: meta` — `{conversation_id, route, provenance, provider_id, model, streaming, buffered}`
-- `event: delta` — `{text}` (incremental Unicode-safe chunk; labeled `buffered: true` when provider lacks streaming)
-- `event: cancelled` — `{conversation_id, partial_chars, ttft_ms}`
-- `event: error` — `{conversation_id, code, message, mid_stream, partial_chars}`
-- `event: done` — `{ok, conversation_id, provenance, ttft_ms, total_ms, chars}`
+## Controlled Full-Stack Measurements (`ISOLATED_TEST` inside real Electron `45.8.3` `LIVE_E2E`)
+- Fixture: `5` Unicode/Hindi/multiline chunks spaced `160 ms` apart (`नमस्ते Sir! ... STREAM_END_OK`).
+- **Provider first delta:** `0.01 ms`
+- **Desktop first visible text:** **`218.78 ms`** *(rendered **~586 ms BEFORE** provider finished!)*
+- **Total generation time:** **`804.57 ms`** (`first / total = 27.2%`)
+- **Cancellation latency (`Stop Gen`):** **`24.95 ms`**
+- **Live Cloud AI streaming (`LIVE_API`):** **`BLOCKED`** — valid free-tier provider key required (`docs/CLOUD_INTELLIGENCE.md`).
 
 ## Safety Guarantees
-- Client disconnect (`request.is_disconnected()`) immediately sets `cancel_event`, stopping upstream HTTP stream.
-- **Stop Gen** button aborts both the renderer `AbortController` inside `main.cjs` and the upstream provider stream.
-- Mid-stream failure preserves partial text and **never** restarts silently on a second provider (zero duplicate replies).
-- Verified via controlled delayed fixture (`tests/test_phase6b2_streaming_ws.py`) proving `first_delta_ms < total_ms * 0.5`.
+- Client disconnect (`request.is_disconnected()`) and **Stop Gen** abort both renderer fetch and upstream provider stream.
+- Mid-stream failure preserves partial text and **never** restarts silently on another provider.
+- Non-streaming providers explicitly labeled `buffered: true`.

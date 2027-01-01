@@ -1,4 +1,4 @@
-# JARVIS v0.5.1 — Honest Capability Matrix (All 10 Skills)
+# JARVIS v0.6.2 — Honest Capability Matrix (All 10 Skills)
 
 > Verified directly against `core/skill_registry.py` and live/isolated execution. Never confuses metadata or handler presence with full external capability.
 

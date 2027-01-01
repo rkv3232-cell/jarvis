@@ -55,3 +55,10 @@
 - **Conversation & UIA Wiring:** Added name save/recall, previous task status, PC offline truth check, shorten follow-up; wired safe Win32 UIA QA Editor button in `TasksPanel` + fixed nested `t.evidence` display.
 - **Verification & Metrics:** **`65/65` pytest PASS**; desktop build **`1.60 s`**; **`16/16` gap-closed real Electron `35.7.5` E2E PASS** (backend-verified Emergency Stop, Offline PC, Win32 UIA, full backend restart memory recall, zero synthetic secret leaks!). Cold startup **`1001.8 ms`**, tree RSS **`401.62 MB`**, `TTFT` **`82 ms`**.
 - **Next Step:** Phase 06B-3 (`docs/NEXT_PHASE.md`).
+
+## 2027-01-01 — Night Agent (Laptop) — Phase 06B-3 (`v0.6.2` Electron 45, Provider Diagnosis, Stop Closure & Avatar Interface)
+- **Dependency Maintenance:** Upgraded `electron` `35.7.5 → 45.8.3` (`npm audit`: **`47 → 0`**, `-59` packages, SHA-256 verified zip on `D:`). Documented Electron 45 removal of automatic `postinstall` (`node node_modules/electron/install.js`).
+- **Gemini Diagnosis:** Diagnosed `GEMINI_API_KEY` (`len=14`, `starts_with_AIza=False`) → HTTP `400 INVALID_ARGUMENT (API_KEY_INVALID)`. Fixed `providers/base.py`, `gemini_provider.py`, `groq_provider.py`, and `provider_doctor.py --probe` to classify sanitized enums (`INVALID_CREDENTIALS`, `NETWORK_ERROR`, `BAD_REQUEST`, `QUOTA_EXHAUSTED`, `MODEL_UNAVAILABLE`) with zero key echoes.
+- **Reliability & UX:** Added `app.state.active_workers` for real `RUNNING`-task Emergency Stop, `POST /api/conversations/{id}/rename`, Desktop UX upgrades (provider pill, `Last OK:`, Copy, Retry, Rename, auto-scroll preservation, attachment indicator), and extensible `AvatarRenderer` interface (`11/11` states, `desktop/src/components/avatar/`).
+- **Verification & Metrics:** **`69/69` pytest PASS**, build **`2.53 s`**, **`18/18` real Electron `45.8.3` E2E PASS** (controlled Unicode stream `218.78 / 804.57 ms`, `24.95 ms` cancel, `RUNNING` worker halted, Offline PC zero sandbox markers, **`370.89 MB` RSS**, **`913.74 ms` warm startup**, **`127.48 ms` shutdown**).
+- **Next Step:** Phase 06B-4 (`docs/NEXT_PHASE.md`).

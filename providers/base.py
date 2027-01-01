@@ -14,11 +14,15 @@ from typing import Any, AsyncIterator, Optional
 import httpx
 
 
+import re
+
+
 class ProviderErrorCode(str, Enum):
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     MISSING_CREDENTIALS = "MISSING_CREDENTIALS"
     MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
     PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
+    NETWORK_ERROR = "NETWORK_ERROR"
     QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED"
     RATE_LIMITED = "RATE_LIMITED"
     CONNECTION_TIMEOUT = "CONNECTION_TIMEOUT"
@@ -27,6 +31,7 @@ class ProviderErrorCode(str, Enum):
     CANCELLED = "CANCELLED"
     PAID_USAGE_DISABLED = "PAID_USAGE_DISABLED"
     PRIVACY_REROUTE_BLOCKED = "PRIVACY_REROUTE_BLOCKED"
+    BAD_REQUEST = "BAD_REQUEST"
 
 
 class ProviderError(RuntimeError):
@@ -99,28 +104,83 @@ class ProviderResponse:
     provenance: str = "model_generated"
 
 
-def classify_http_status(provider_id: str, status_code: int) -> ProviderError:
-    """Map HTTP status codes cleanly without leaking raw upstream response bodies/keys."""
-    if status_code in (401, 403):
+_SAFE_ENUM_RE = re.compile(r"^[A-Z0-9_]{2,64}$")
+
+
+def extract_sanitized_error_meta(resp: httpx.Response) -> tuple[Optional[str], list[str]]:
+    """Extract ONLY strict uppercase enum status/reason tokens from JSON error payloads.
+
+    NEVER returns raw upstream messages, URLs, headers, or echoed credentials.
+    """
+    err_status: Optional[str] = None
+    reasons: list[str] = []
+    try:
+        if "json" not in (resp.headers.get("content-type") or "").lower():
+            return None, []
+        data = resp.json()
+        err = data.get("error") if isinstance(data, dict) else None
+        if not isinstance(err, dict):
+            return None, []
+        raw_status = str(err.get("status") or "").strip().upper()
+        if _SAFE_ENUM_RE.match(raw_status):
+            err_status = raw_status
+        details = err.get("details")
+        if isinstance(details, list):
+            for item in details[:8]:
+                if isinstance(item, dict):
+                    raw_reason = str(item.get("reason") or "").strip().upper()
+                    if _SAFE_ENUM_RE.match(raw_reason):
+                        reasons.append(raw_reason)
+    except Exception:
+        return None, []
+    return err_status, reasons
+
+
+def classify_http_status(
+    provider_id: str,
+    status_code: int,
+    *,
+    error_status: Optional[str] = None,
+    error_reasons: Optional[list[str]] = None,
+) -> ProviderError:
+    """Map HTTP status codes + sanitized enum metadata without leaking raw response bodies/keys."""
+    reasons = set(error_reasons or [])
+    err_st = (error_status or "").upper()
+
+    # Google Gemini API returns HTTP 400 with details[].reason == 'API_KEY_INVALID' for bad keys
+    if status_code in (401, 403) or (
+        status_code == 400
+        and bool(
+            reasons
+            & {
+                "API_KEY_INVALID",
+                "API_KEY_EXPIRED",
+                "API_KEY_HTTP_REFERRER_BLOCKED",
+                "API_KEY_IP_ADDRESS_BLOCKED",
+                "API_KEY_SERVICE_BLOCKED",
+            }
+        )
+    ):
+        reason_tag = f" ({sorted(reasons)[0]})" if reasons else (f" ({err_st})" if err_st else "")
         return ProviderError(
             ProviderErrorCode.INVALID_CREDENTIALS,
-            f"{provider_id}: invalid or unauthorized credentials (HTTP {status_code}).",
+            f"{provider_id}: invalid or unauthorized credentials (HTTP {status_code}){reason_tag}.",
             provider_id=provider_id,
             retryable=False,
             status_code=status_code,
         )
-    if status_code == 402:
+    if status_code == 402 or err_st == "RESOURCE_EXHAUSTED":
         return ProviderError(
             ProviderErrorCode.QUOTA_EXHAUSTED,
-            f"{provider_id}: quota/credits exhausted (HTTP 402).",
+            f"{provider_id}: quota/credits exhausted (HTTP {status_code}).",
             provider_id=provider_id,
             retryable=False,
             status_code=status_code,
         )
-    if status_code == 404:
+    if status_code == 404 or err_st == "NOT_FOUND" or "MODEL_NOT_FOUND" in reasons:
         return ProviderError(
             ProviderErrorCode.MODEL_UNAVAILABLE,
-            f"{provider_id}: requested model/endpoint unavailable (HTTP 404).",
+            f"{provider_id}: requested model/endpoint unavailable (HTTP {status_code}).",
             provider_id=provider_id,
             retryable=False,
             status_code=status_code,
@@ -131,6 +191,15 @@ def classify_http_status(provider_id: str, status_code: int) -> ProviderError:
             f"{provider_id}: rate limited (HTTP 429).",
             provider_id=provider_id,
             retryable=True,
+            status_code=status_code,
+        )
+    if status_code == 400:
+        tag = f" ({err_st})" if err_st else ""
+        return ProviderError(
+            ProviderErrorCode.BAD_REQUEST,
+            f"{provider_id}: unsupported request configuration (HTTP 400){tag}.",
+            provider_id=provider_id,
+            retryable=False,
             status_code=status_code,
         )
     return ProviderError(

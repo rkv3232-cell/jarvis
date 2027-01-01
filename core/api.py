@@ -65,7 +65,7 @@ from memory.project_memory import ProjectMemoryStore
 from memory.session_store import SessionStore
 from providers.provider_registry import ProviderRegistry
 
-CORE_VERSION = "0.6.1"
+CORE_VERSION = "0.6.2"
 
 
 class ReminderCreateBody(BaseModel):
@@ -117,6 +117,20 @@ class ChatRequestBody(BaseModel):
         s = value.strip()
         if not s:
             raise ValueError("Chat text cannot be empty or whitespace-only.")
+        return s
+
+
+class ConversationRenameBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def reject_blank_title(cls, value: str) -> str:
+        s = value.strip()
+        if not s:
+            raise ValueError("Conversation title cannot be empty.")
         return s
 
 
@@ -320,6 +334,7 @@ def create_app(
     app.state.research_service = research_svc
     app.state.repo_root = root
     app.state.data_dir = runtime_dir
+    app.state.active_workers = {}  # task_id -> threading.Event (for live RUNNING-task stop)
 
     def _verify_token_raw(token: Optional[str]) -> UserIdentity:
         expected = (configured_token or "").strip()
@@ -471,8 +486,11 @@ def create_app(
         task = await asyncio.to_thread(journal.get_task, task_id)
         if task is None or task.actor_ref != actor.actor_ref:
             raise HTTPException(status_code=404, detail="Task not found.")
+        cancel_ev = app.state.active_workers.get(task_id)
+        if cancel_ev is not None:
+            cancel_ev.set()
         updated = await asyncio.to_thread(journal.request_cancel, task_id)
-        return {"ok": True, "task": updated.to_dict()}
+        return {"ok": True, "task": updated.to_dict(), "worker_signaled": bool(cancel_ev is not None)}
 
     @app.get("/api/devices", dependencies=[Depends(require_auth)])
     async def list_devices() -> dict[str, Any]:
@@ -609,6 +627,22 @@ def create_app(
         if not msgs:
             raise HTTPException(status_code=404, detail="Conversation not found.")
         return {"conversation_id": conversation_id, "count": len(msgs), "messages": msgs}
+
+    @app.post("/api/conversations/{conversation_id}/rename")
+    async def rename_conversation(
+        conversation_id: str,
+        actor: UserIdentity = Depends(require_auth),
+        body: ConversationRenameBody = ...,
+    ) -> dict[str, Any]:
+        updated = await asyncio.to_thread(
+            conversations.rename_conversation,
+            actor_ref=actor.actor_ref,
+            conversation_id=conversation_id,
+            title=body.title,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        return {"ok": True, "conversation": updated}
 
     @app.get("/api/memory/search")
     async def memory_search_endpoint(

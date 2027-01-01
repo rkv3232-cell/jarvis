@@ -1,15 +1,12 @@
-# Next Engineering Phase (Phase 06B-3 — Live Cloud Smoke, Avatar Decision & RAJ PC Cutover)
+# Next Engineering Phase (Phase 06B-4 — Original 3D Robot Avatar, Live Cloud Key & RAJ PC Cutover)
 
-## Completed in `v0.6.1` (Prompt 06B-2)
-- Genuine incremental **SSE streaming** end-to-end (`ProviderRegistry.stream_with_route()` → `ConversationEngine.stream_message()` → FastAPI `/api/chat/stream` → Electron `main.cjs` `AbortController` → `ChatPanel` with `Stop Gen` & `TTFT` badge).
-- Real-time **`WS /ws/tasks` push bridge** in `main.cjs` (RFC 6455, Bearer auth, bounded backoff, dedup, reconnect snapshot sync, polling fallback only when disconnected; fixed `did-finish-load` status sync!).
-- Conversation upgrades: name save/recall (`TestUser`), honest PC offline check, previous task status, shorten follow-up.
-- Safe **Win32 UIA QA Editor** wired into `TasksPanel` → `Orchestrator` → `PolicyEngine` → `TaskJournal` → `windows_uia_controller` (plus fixed `TasksPanel` `t.evidence` rendering!).
-- **Original 3D avatar investigation:** `0` `.glb/.gltf` assets in backups (`docs/AVATAR_RECOVERY.md`).
-- **Verification:** **`65/65` pytest PASS** + **`16/16` gap-closed real Electron `35.7.5` E2E PASS** (independent backend verification for Emergency Stop, Offline PC, Win32 UIA, full backend restart memory persistence, and zero synthetic secret leaks!).
+## Completed in `v0.6.2` (Phase 06B-3)
+- **Dependency Maintenance:** Upgraded `electron` `35.7.5 → 45.8.3` (**`npm audit`: `47 → 0` advisories**; removed 59 obsolete packages; SHA-256 verified binary on `D:`).
+- **Exact Gemini Diagnosis:** Fixed `providers/base.py` + `gemini_provider.py` + `groq_provider.py` + `provider_doctor.py --probe` so HTTP `400 API_KEY_INVALID` reports **`INVALID_CREDENTIALS`** (zero secret leak) instead of generic `PROVIDER_UNAVAILABLE`.
+- **Desktop UX & Avatar Architecture:** Added `AvatarRenderer` contract (`11/11` states, `desktop/src/components/avatar/`), provider availability pill, `Last OK:` timestamp, Copy, Retry, Conversation Rename API + UI, attachment progress, and auto-scroll preservation.
+- **Verification Closure:** **`69/69` pytest PASS** + **`18/18` real Electron `45.8.3` E2E PASS** (controlled Unicode streaming `218.78 / 804.57 ms`, `24.95 ms` cancel, genuine **`RUNNING`** synthetic worker Emergency Stop, Offline PC zero local marker, `370.89 MB` RSS, `913.74 ms` warm startup!).
 
-## Recommended Phase 06B-3 Work
-1. **Verified Free-Tier Cloud Provider Activation:** User configures a working free-tier key/model (`scripts/configure_provider.py`), then runs 1 bounded live SSE streaming smoke test (`LIVE_API`).
-2. **Avatar Choice:** Keep the ultra-lightweight 2D Canvas J.A.R.V.I.S 08 Orb or optionally evaluate a licensed procedural/lightweight 3D avatar on RAJ PC.
-3. **Portable Windows `.exe` Packaging** (`electron-builder`) on RAJ PC (`E:` `132+ GB` free).
-4. **Live Dual-Machine `Laptop ↔ RAJ PC` E2E** + **Hermes MCP Trial** + **Single Live Telegram Cutover**.
+## Recommended Phase 06B-4 Work
+1. **Original Procedural 3D Robot Avatar:** Implement lazy-loaded WebGL/Three procedural robot plugging into `AvatarHost` (zero downloaded third-party meshes; keep 2D Orb fallback).
+2. **Valid Free-Tier Cloud Key:** Owner saves a valid key (`AIza...` Gemini, `gsk_...` Groq, or OpenRouter) via `scripts/configure_provider.py`, runs `provider_doctor.py --probe`, then runs 1 bounded `LIVE_API` streaming smoke test.
+3. **Python `pip-audit` + GitHub Dependabot Banner Verification** + **Portable `.exe` build** on RAJ PC (`E:`) + live dual-machine `Laptop ↔ RAJ PC` E2E & single Telegram cutover.

@@ -1,6 +1,6 @@
 {
   "name": "jarvis-desktop",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "description": "Reconstructed J.A.R.V.I.S 08 Desktop App (React + TypeScript + Vite + Electron) connected to JARVIS Core API",
   "main": "electron/main.cjs",
@@ -18,7 +18,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^35.7.5",
+    "electron": "^45.8.3",
     "typescript": "^5.7.3",
     "vite": "^6.0.7"
   },

@@ -17,7 +17,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '0.6.1';
+const DESKTOP_VERSION = '0.6.2';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -123,6 +123,7 @@ const ALLOWED_ROUTE_PATTERNS = [
   { method: 'POST', re: /^\/api\/chat\/stream$/ },
   { method: 'GET', re: /^\/api\/conversations(\?.*)?$/ },
   { method: 'GET', re: /^\/api\/conversations\/[a-zA-Z0-9_-]+(\?.*)?$/ },
+  { method: 'POST', re: /^\/api\/conversations\/[a-zA-Z0-9_-]+\/rename$/ },
   { method: 'GET', re: /^\/api\/memory\/search(\?.*)?$/ },
   { method: 'POST', re: /^\/api\/memory$/ },
   { method: 'POST', re: /^\/api\/documents\/analyze$/ },

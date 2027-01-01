@@ -133,6 +133,37 @@ class ConversationStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def rename_conversation(self, *, actor_ref: str, conversation_id: str, title: str) -> Optional[dict[str, Any]]:
+        actor = validate_scope(actor_ref)
+        safe_title = sanitize_memory_text(title, max_chars=120).strip()
+        if not safe_title:
+            raise ValueError("Conversation title cannot be empty.")
+        now = _utc_iso()
+        con = self._connect()
+        try:
+            con.execute("BEGIN IMMEDIATE;")
+            row = con.execute(
+                "SELECT actor_ref FROM conversations WHERE conversation_id = ?;",
+                (conversation_id,),
+            ).fetchone()
+            if row is None or row["actor_ref"] != actor:
+                con.execute("COMMIT;")
+                return None
+            con.execute(
+                "UPDATE conversations SET title = ?, updated_at = ? WHERE conversation_id = ? AND actor_ref = ?;",
+                (safe_title, now, conversation_id, actor),
+            )
+            updated = con.execute(
+                "SELECT conversation_id, title, created_at, updated_at FROM conversations WHERE conversation_id = ?;",
+                (conversation_id,),
+            ).fetchone()
+            con.execute("COMMIT;")
+            return dict(updated) if updated else None
+        except Exception:
+            if con.in_transaction:
+                con.execute("ROLLBACK;")
+            raise
+
     def get_messages(self, *, actor_ref: str, conversation_id: str, limit: int = 20) -> list[dict[str, Any]]:
         actor = validate_scope(actor_ref)
         con = self._connect()

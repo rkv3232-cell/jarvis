@@ -25,7 +25,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.6.0',
+  desktopVersion: '0.6.2',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -196,6 +196,8 @@ export const jarvisClient = {
 
   listConversations: (limit = 20) => callApi<{ count: number; conversations: ConversationItem[] }>('GET', `/api/conversations?limit=${limit}`),
   getConversation: (id: string, limit = 50) => callApi<{ conversation_id: string; messages: ConversationMessage[] }>('GET', `/api/conversations/${encodeURIComponent(id)}?limit=${limit}`),
+  renameConversation: (id: string, title: string) =>
+    callApi<{ ok: boolean; conversation: ConversationItem }>('POST', `/api/conversations/${encodeURIComponent(id)}/rename`, { title }),
 
   memorySearch: (q: string, limit = 8) => callApi<{ count?: number; items?: MemorySearchItem[] }>('GET', `/api/memory/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   memoryWrite: (category: 'fact' | 'preference' | 'project', key: string, content: string, projectId?: string) =>

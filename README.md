@@ -1,7 +1,7 @@
 # J.A.R.V.I.S. — PC-First Personal AI Assistant (`rkv3232-cell/jarvis`)
 
 > **Primary Spec:** [docs/JARVIS_PC_FIRST_PRD.md](docs/JARVIS_PC_FIRST_PRD.md) (v1.0)  
-> **Current Version:** **`v0.6.1`** (Desktop + Core) — Genuine incremental SSE streaming (`TTFT 82 ms`, `Stop Gen`, cancel propagation), real-time authenticated `WS /ws/tasks` push bridge, conversation name/task continuity, safe Win32 UIA QA Editor in Task Center, hardened Electron `35.7.5` (`16/16` independently verified E2E), **`65/65`** passing tests.  
+> **Current Version:** **`v0.6.2`** (Desktop + Core, **Electron `45.8.3`**) — `npm audit`: **`0`** vulnerabilities (was `47`), sanitized Gemini diagnosis (`INVALID_CREDENTIALS`), full-stack Unicode SSE streaming (`218.78 / 804.57 ms`, `24.95 ms` cancel), genuine `RUNNING`-task Emergency Stop, Offline PC zero local markers, Desktop UX upgrades (provider pill, Copy/Retry, Rename, auto-scroll preservation), and extensible `AvatarRenderer` interface (`11/11` states ready for Phase 06B-4). **`69/69` pytest PASS** + **`18/18` Electron `45.8.3` E2E PASS** (`370.89 MB` RSS, `913.74 ms` warm startup). Live Cloud AI `LIVE_API` honestly **`BLOCKED`** until a valid free-tier key is configured.  
 > **Model Rule:** **Cloud-first** — NO local LLM, vision, OCR, embedding, or voice models in v1.0. Paid usage disabled by default.
 
 ## Quick Launch

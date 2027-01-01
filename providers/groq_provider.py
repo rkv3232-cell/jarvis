@@ -17,6 +17,7 @@ from providers.base import (
     ProviderResponse,
     TokenUsage,
     classify_http_status,
+    extract_sanitized_error_meta,
 )
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
@@ -74,8 +75,11 @@ class GroqProvider(BaseCloudProvider):
             resp = await client.get(f"{self.base_url}/models", headers=headers, timeout=timeout_sec)
         except httpx.TimeoutException as exc:
             raise ProviderError(ProviderErrorCode.CONNECTION_TIMEOUT, f"{self.provider_id}: model discovery timeout.", provider_id=self.provider_id, retryable=True) from exc
+        except httpx.RequestError as exc:
+            raise ProviderError(ProviderErrorCode.NETWORK_ERROR, f"{self.provider_id}: network error during model discovery.", provider_id=self.provider_id, retryable=True) from exc
         if resp.status_code != 200:
-            raise classify_http_status(self.provider_id, resp.status_code)
+            err_st, reasons = extract_sanitized_error_meta(resp)
+            raise classify_http_status(self.provider_id, resp.status_code, error_status=err_st, error_reasons=reasons)
         try:
             data = resp.json()
             return [str(item["id"]) for item in data.get("data", []) if "id" in item]
@@ -107,13 +111,14 @@ class GroqProvider(BaseCloudProvider):
                     continue
                 raise last_err from exc
             except httpx.RequestError as exc:
-                last_err = ProviderError(ProviderErrorCode.PROVIDER_UNAVAILABLE, f"{self.provider_id}: network error.", provider_id=self.provider_id, retryable=True)
+                last_err = ProviderError(ProviderErrorCode.NETWORK_ERROR, f"{self.provider_id}: network error.", provider_id=self.provider_id, retryable=True)
                 if attempt < self.max_retries:
                     continue
                 raise last_err from exc
 
             if resp.status_code != 200:
-                err = classify_http_status(self.provider_id, resp.status_code)
+                err_st, reasons = extract_sanitized_error_meta(resp)
+                err = classify_http_status(self.provider_id, resp.status_code, error_status=err_st, error_reasons=reasons)
                 if err.retryable and err.code != ProviderErrorCode.RATE_LIMITED and attempt < self.max_retries:
                     continue
                 raise err
@@ -152,7 +157,8 @@ class GroqProvider(BaseCloudProvider):
         try:
             async with client.stream("POST", f"{self.base_url}/chat/completions", headers=headers, json=payload, timeout=request.timeout_sec) as resp:
                 if resp.status_code != 200:
-                    raise classify_http_status(self.provider_id, resp.status_code)
+                    err_st, reasons = extract_sanitized_error_meta(resp)
+                    raise classify_http_status(self.provider_id, resp.status_code, error_status=err_st, error_reasons=reasons)
                 async for line in resp.aiter_lines():
                     if request.cancel_event and request.cancel_event.is_set():
                         raise ProviderError(ProviderErrorCode.CANCELLED, "Stream cancelled by user.", provider_id=self.provider_id)

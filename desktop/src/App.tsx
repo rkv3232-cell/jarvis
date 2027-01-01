@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { VoiceCoreVisualizer } from './components/VoiceCoreVisualizer';
+import { AvatarHost } from './components/avatar/AvatarHost';
+import type { AvatarState } from './components/avatar/types';
 import { ChatPanel } from './components/panels/ChatPanel';
 import { TasksPanel } from './components/panels/TasksPanel';
 import { MemorySkillsPanel } from './components/panels/MemorySkillsPanel';
@@ -23,7 +24,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '0.6.0',
+  desktopVersion: '0.6.2',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -70,6 +71,9 @@ export default function App() {
   const [allowCloudChat, setAllowCloudChat] = useState(false);
   const [sending, setSending] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
+  const [processingAttachment, setProcessingAttachment] = useState(false);
+  const [lastResponseAt, setLastResponseAt] = useState<string | null>(null);
+  const [lastPromptText, setLastPromptText] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<string>('disconnected');
   const [chatError, setChatError] = useState<string | null>(null);
   const activeStreamIdRef = useRef<string | null>(null);
@@ -187,6 +191,7 @@ export default function App() {
         setSending(false);
         setStreamStatus(null);
         setOrbState(d.ok === false ? 'idle' : 'success');
+        if (d.ok !== false) setLastResponseAt(new Date().toLocaleTimeString());
         setMessages((prev) =>
           prev.map((m) =>
             m.message_id === -999
@@ -291,6 +296,7 @@ export default function App() {
     setChatError(null);
     setOrbState('thinking');
     setCaption(attachment ? `Reading ${attachment.filename}...` : `Processing (${prefs.defaultTarget})...`);
+    if (!attachment) setLastPromptText(text);
 
     const userMsg: ConversationMessage = {
       role: 'user',
@@ -301,7 +307,9 @@ export default function App() {
 
     try {
       if (attachment) {
+        setProcessingAttachment(true);
         const docRes = await jarvisClient.analyzeDocument(attachment.filename, attachment.contentBase64, text);
+        setProcessingAttachment(false);
         if (!docRes.ok || !docRes.data) {
           const msg = docRes.message || docRes.errorCode || 'Document analysis failed.';
           setChatError(msg);
@@ -317,6 +325,7 @@ export default function App() {
         const replyText = replyLines.join('\n');
         setAttachment(null);
         setOrbState(d.found === false ? 'idle' : 'success');
+        setLastResponseAt(new Date().toLocaleTimeString());
         setCaption(`Document '${d.filename}' processed (${d.retrieval_method || 'deterministic'}).`);
         setMessages((prev) => [...prev, { role: 'assistant', content: replyText, provenance: 'document_content' }]);
         return;
@@ -360,12 +369,40 @@ export default function App() {
       setActiveConversationId(data.conversation_id);
       setMessages((prev) => [...prev, { role: 'assistant', content: data.reply, provenance: data.provenance }]);
       setOrbState(data.ok ? 'success' : 'idle');
+      if (data.ok) setLastResponseAt(new Date().toLocaleTimeString());
       setCaption(data.reply.slice(0, 120));
       void refreshAll();
     } finally {
+      setProcessingAttachment(false);
       if (!activeStreamIdRef.current) setSending(false);
     }
   };
+
+  const handleRenameConversation = async (convId: string, title: string): Promise<boolean> => {
+    const res = await jarvisClient.renameConversation(convId, title);
+    if (!res.ok) {
+      setChatError(res.message || 'Rename failed.');
+      return false;
+    }
+    await refreshAll();
+    return true;
+  };
+
+  const handleRetryLast = async () => {
+    if (lastPromptText && !sending) {
+      await handleSendChat(lastPromptText);
+    }
+  };
+
+  const effectiveAvatarState: AvatarState = !connected
+    ? 'offline'
+    : windowHidden
+      ? 'sleeping'
+      : sending && streamStatus
+        ? 'streaming'
+        : tasks.some((t) => t.state === 'awaiting_approval')
+          ? 'waiting_approval'
+          : orbState;
 
   const handleStopStream = async () => {
     const sid = activeStreamIdRef.current;
@@ -492,13 +529,13 @@ export default function App() {
         </nav>
 
         <main className="center-stage">
-          <VoiceCoreVisualizer
-            orbState={orbState}
+          <AvatarHost
+            state={effectiveAvatarState}
             caption={caption}
             lowResourceMode={prefs.lowResourceMode}
             windowHidden={windowHidden}
             theme={prefs.theme}
-            onCoreClick={() => {
+            onInteract={() => {
               if (!connected) void refreshAll();
               else if (prefs.displayMode === 'focus') void updatePrefs({ displayMode: 'hud' });
               else setActiveTab('chat');
@@ -524,15 +561,20 @@ export default function App() {
               activeConversationId={activeConversationId}
               target={prefs.defaultTarget}
               sending={sending}
+              processingAttachment={processingAttachment}
               errorBanner={chatError}
               attachment={attachment}
               allowCloudChat={allowCloudChat}
+              providers={providers}
+              lastResponseAt={lastResponseAt}
               onToggleCloudChat={setAllowCloudChat}
               onAttach={setAttachment}
               onSend={handleSendChat}
+              onRetryLast={handleRetryLast}
               onStopStream={handleStopStream}
               streamStatus={streamStatus}
               onSelectConversation={handleSelectConversation}
+              onRenameConversation={handleRenameConversation}
               onNewConversation={() => {
                 setActiveConversationId(null);
                 setMessages([]);
