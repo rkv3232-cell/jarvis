@@ -40,14 +40,14 @@ export function createRobotBody(mats: RobotMaterialSet): RobotBodyRig {
   torsoPivot.add(waistRing);
 
   // Compact rounded friendly chest shell (local y=0.09..0.53 -> world 1.03..1.47)
-  const chestShell = new THREE.Mesh(new RoundedBoxGeometry(0.58, 0.44, 0.36, 7, 0.115), mats.ceramic);
+  const chestShell = new THREE.Mesh(new RoundedBoxGeometry(0.66, 0.46, 0.39, 7, 0.125), mats.ceramic);
   chestShell.position.set(0, 0.31, 0);
   torsoPivot.add(chestShell);
 
   const seamGeo = new RoundedBoxGeometry(0.032, 0.29, 0.25, 3, 0.014);
   for (const side of [-1, 1]) {
     const seam = new THREE.Mesh(seamGeo, mats.graphite);
-    seam.position.set(side * 0.285, 0.295, -0.02);
+    seam.position.set(side * 0.325, 0.295, -0.02);
     torsoPivot.add(seam);
   }
 
@@ -72,7 +72,7 @@ export function createRobotBody(mats: RobotMaterialSet): RobotBodyRig {
   socketGeo.rotateZ(Math.PI / 2);
   for (const side of [-1, 1]) {
     const socket = new THREE.Mesh(socketGeo, mats.graphite);
-    socket.position.set(side * 0.305, 0.405, 0);
+    socket.position.set(side * 0.345, 0.405, 0);
     torsoPivot.add(socket);
   }
 

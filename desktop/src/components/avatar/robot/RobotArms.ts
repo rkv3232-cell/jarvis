@@ -21,7 +21,7 @@ export function createRobotArms(mats: RobotMaterialSet): RobotArmsRig {
   const makeArm = (side: -1 | 1): RobotArmRig => {
     const shoulderPivot = new THREE.Group();
     shoulderPivot.name = side < 0 ? 'LeftShoulder' : 'RightShoulder';
-    shoulderPivot.position.set(side * 0.382, 0.405, 0);
+    shoulderPivot.position.set(side * 0.432, 0.405, 0);
 
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.064, 20, 20), mats.graphite);
     shoulderPivot.add(ball);
@@ -36,7 +36,7 @@ export function createRobotArms(mats: RobotMaterialSet): RobotArmsRig {
     pauldron.rotation.z = side * -0.18;
     shoulderPivot.add(pauldron);
 
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.053, 0.145, 6, 18), mats.ceramicTrim);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.063, 0.135, 6, 18), mats.ceramicTrim);
     upper.position.set(side * 0.01, -0.14, 0);
     shoulderPivot.add(upper);
 
@@ -52,7 +52,7 @@ export function createRobotArms(mats: RobotMaterialSet): RobotArmsRig {
     elbowRing.rotation.x = Math.PI / 2;
     elbowPivot.add(elbowRing);
 
-    const forearm = new THREE.Mesh(new RoundedBoxGeometry(0.12, 0.195, 0.125, 6, 0.048), mats.ceramic);
+    const forearm = new THREE.Mesh(new RoundedBoxGeometry(0.14, 0.19, 0.14, 6, 0.052), mats.ceramic);
     forearm.position.set(0, -0.12, 0);
     elbowPivot.add(forearm);
 

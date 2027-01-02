@@ -35,7 +35,7 @@ export function createRobotLegs(mats: RobotMaterialSet): RobotLegsRig {
     const hipJoint = new THREE.Mesh(new THREE.SphereGeometry(0.058, 20, 20), mats.graphite);
     hipPivot.add(hipJoint);
 
-    const thigh = new THREE.Mesh(new RoundedBoxGeometry(0.155, 0.24, 0.17, 6, 0.058), mats.ceramic);
+    const thigh = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.23, 0.19, 6, 0.064), mats.ceramic);
     thigh.position.set(0, -0.15, 0);
     hipPivot.add(thigh);
 
@@ -51,7 +51,7 @@ export function createRobotLegs(mats: RobotMaterialSet): RobotLegsRig {
     kneeCollar.rotation.x = Math.PI / 2;
     kneePivot.add(kneeCollar);
 
-    const shin = new THREE.Mesh(new RoundedBoxGeometry(0.166, 0.23, 0.18, 6, 0.058), mats.ceramicTrim);
+    const shin = new THREE.Mesh(new RoundedBoxGeometry(0.19, 0.22, 0.20, 6, 0.064), mats.ceramicTrim);
     shin.position.set(0, -0.145, 0);
     kneePivot.add(shin);
 

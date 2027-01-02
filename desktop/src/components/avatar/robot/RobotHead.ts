@@ -35,19 +35,19 @@ export function createRobotHead(mats: RobotMaterialSet): RobotHeadRig {
   neckPivot.add(headPivot);
 
   // Larger, rounder, friendlier ceramic head shell
-  const shellGeo = new RoundedBoxGeometry(0.74, 0.54, 0.48, 7, 0.14);
+  const shellGeo = new RoundedBoxGeometry(0.82, 0.60, 0.50, 7, 0.16);
   const shellMesh = new THREE.Mesh(shellGeo, mats.ceramic);
-  shellMesh.position.set(0, 0.275, 0);
+  shellMesh.position.set(0, 0.285, 0);
   headPivot.add(shellMesh);
 
   const crownGeo = new RoundedBoxGeometry(0.46, 0.036, 0.30, 4, 0.018);
   const crownMesh = new THREE.Mesh(crownGeo, mats.ceramicTrim);
-  crownMesh.position.set(0, 0.538, -0.01);
+  crownMesh.position.set(0, 0.595, -0.01);
   headPivot.add(crownMesh);
 
   const backVentGeo = new RoundedBoxGeometry(0.36, 0.15, 0.036, 3, 0.016);
   const backVent = new THREE.Mesh(backVentGeo, mats.graphite);
-  backVent.position.set(0, 0.275, -0.236);
+  backVent.position.set(0, 0.285, -0.246);
   headPivot.add(backVent);
 
   const podOuterGeo = new THREE.CylinderGeometry(0.102, 0.102, 0.078, 26);
@@ -59,7 +59,7 @@ export function createRobotHead(mats: RobotMaterialSet): RobotHeadRig {
 
   for (const side of [-1, 1]) {
     const pod = new THREE.Group();
-    pod.position.set(side * 0.382, 0.275, -0.01);
+    pod.position.set(side * 0.422, 0.285, -0.01);
     pod.add(new THREE.Mesh(podOuterGeo, mats.ceramicTrim));
     pod.add(new THREE.Mesh(podInnerGeo, mats.graphite));
     const ring = new THREE.Mesh(podRingGeo, mats.coreRing);
@@ -70,7 +70,7 @@ export function createRobotHead(mats: RobotMaterialSet): RobotHeadRig {
 
   const makeAntenna = (side: -1 | 1) => {
     const ant = new THREE.Group();
-    ant.position.set(side * 0.215, 0.53, -0.03);
+    ant.position.set(side * 0.235, 0.59, -0.03);
     ant.rotation.z = side * -0.15;
 
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 0.04, 18), mats.graphite);
@@ -92,7 +92,8 @@ export function createRobotHead(mats: RobotMaterialSet): RobotHeadRig {
   const rightAntenna = makeAntenna(1);
 
   const face = createRobotFace(mats);
-  face.group.position.set(0, 0.275, 0.228);
+  face.group.scale.setScalar(1.08);
+  face.group.position.set(0, 0.285, 0.245);
   headPivot.add(face.group);
 
   return { neckPivot, headPivot, face, leftAntenna, rightAntenna };
