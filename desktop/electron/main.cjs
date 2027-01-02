@@ -17,7 +17,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
-const DESKTOP_VERSION = '1.0.0-rc3';
+const DESKTOP_VERSION = '1.0.0-rc4';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx']);
 const http = require('node:http');
@@ -181,10 +181,14 @@ const ALLOWED_ROUTE_PATTERNS = [
   { method: 'GET', re: /^\/api\/computer\/status$/ },
   { method: 'GET', re: /^\/api\/computer\/windows$/ },
   { method: 'GET', re: /^\/api\/computer\/windows\/\d+\/controls$/ },
+  { method: 'GET', re: /^\/api\/computer\/windows\/\d+\/a11y$/ },
   { method: 'POST', re: /^\/api\/computer\/window-action$/ },
   { method: 'GET', re: /^\/api\/computer\/telemetry$/ },
   { method: 'POST', re: /^\/api\/computer\/capture$/ },
-  { method: 'POST', re: /^\/api\/computer\/capture\/frm-[a-zA-Z0-9]+\/discard$/ },
+  { method: 'POST', re: /^\/api\/computer\/capture\/crop$/ },
+  { method: 'POST', re: /^\/api\/computer\/capture\/(frm|crop)-[a-zA-Z0-9]+\/discard$/ },
+  { method: 'POST', re: /^\/api\/computer\/pause$/ },
+  { method: 'POST', re: /^\/api\/computer\/resume$/ },
   { method: 'POST', re: /^\/api\/computer\/workflows\/run$/ },
   { method: 'POST', re: /^\/api\/computer\/files$/ },
   { method: 'POST', re: /^\/api\/computer\/cancel$/ },

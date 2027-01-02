@@ -1,6 +1,6 @@
 {
   "name": "jarvis-desktop",
-  "version": "1.0.0-rc3",
+  "version": "1.0.0-rc4",
   "private": true,
   "description": "Reconstructed J.A.R.V.I.S 08 Desktop App (React + TypeScript + Vite + Electron) connected to JARVIS Core API",
   "main": "electron/main.cjs",

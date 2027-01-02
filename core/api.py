@@ -71,7 +71,7 @@ from providers.secret_store import ProviderSecretStore
 from computer_use.service import ComputerUseService
 from voice.voice_service import VoiceService
 
-CORE_VERSION = "1.0.0-rc3"
+CORE_VERSION = "1.0.0-rc4"
 
 
 class ComputerWindowActionBody(BaseModel):
@@ -87,9 +87,22 @@ class ComputerCaptureBody(BaseModel):
     one_shot_only: bool = True
 
 
+class ComputerCropBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    frame_id: str = Field(..., min_length=4, max_length=64)
+    x: int = Field(default=0, ge=0, le=3840)
+    y: int = Field(default=0, ge=0, le=2160)
+    width: int = Field(..., ge=1, le=3840)
+    height: int = Field(..., ge=1, le=2160)
+
+
 class ComputerWorkflowBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: str = Field(..., pattern="^(workflow_a|workflow_b|workflow_c|workflow_d|workflow_e|editor|notepad|calculator|calc|browser|screen|vision|offline_pc)$")
+    name: str = Field(
+        ...,
+        pattern="^(real_notepad|ms_notepad|real_calculator|ms_calculator|calc_gui|public_docs_browser|docs_browser|python_docs|cancel_proof|cancellation_proof|workflow_d_v2|screen_v2|vision_v2|workflow_a|workflow_b|workflow_c|workflow_d|workflow_e|editor|notepad|calculator|calc|browser|screen|vision|offline_pc)$",
+    )
+    marker_text: Optional[str] = Field(default=None, max_length=240)
 
 
 class ComputerFileBody(BaseModel):
@@ -352,6 +365,7 @@ def create_app(
         projects=projects,
         app_memory=app_memory,
         provider_registry=providers,
+        computer_service=computer_svc,
     )
     telegram = TelegramChannelAdapter(
         engine=engine,
@@ -1143,11 +1157,12 @@ def create_app(
     async def voice_cancel_endpoint() -> dict[str, Any]:
         return voice_svc.cancel_active()
 
-    # --- Computer-Use & Screen Vision Endpoints (v1.0.0-rc3) ---
+    # --- Computer-Use & Screen Vision Endpoints (v1.0.0-rc4) ---
 
     @app.get("/api/computer/status", dependencies=[Depends(require_auth)])
     async def computer_status_endpoint() -> dict[str, Any]:
-        return await asyncio.to_thread(computer_svc.status)
+        m_rows = engine.model_capabilities.list_all(only_verified_free=True)
+        return await asyncio.to_thread(computer_svc.status, model_rows=m_rows)
 
     @app.get("/api/computer/windows", dependencies=[Depends(require_auth)])
     async def computer_windows_endpoint() -> dict[str, Any]:
@@ -1157,6 +1172,10 @@ def create_app(
     @app.get("/api/computer/windows/{hwnd}/controls", dependencies=[Depends(require_auth)])
     async def computer_window_controls_endpoint(hwnd: int) -> dict[str, Any]:
         return await asyncio.to_thread(computer_svc.windows.enumerate_controls, hwnd)
+
+    @app.get("/api/computer/windows/{hwnd}/a11y", dependencies=[Depends(require_auth)])
+    async def computer_window_a11y_endpoint(hwnd: int) -> dict[str, Any]:
+        return await asyncio.to_thread(computer_svc.capture.explain_accessibility_tree, hwnd)
 
     @app.post("/api/computer/window-action", dependencies=[Depends(require_auth)])
     async def computer_window_action_endpoint(body: ComputerWindowActionBody) -> dict[str, Any]:
@@ -1175,17 +1194,39 @@ def create_app(
             one_shot_only=body.one_shot_only,
         )
 
+    @app.post("/api/computer/capture/crop", dependencies=[Depends(require_auth)])
+    async def computer_capture_crop_endpoint(body: ComputerCropBody) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            computer_svc.capture.crop_frame,
+            body.frame_id,
+            x=body.x,
+            y=body.y,
+            width=body.width,
+            height=body.height,
+        )
+
     @app.post("/api/computer/capture/{frame_id}/discard", dependencies=[Depends(require_auth)])
     async def computer_capture_discard_endpoint(frame_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(computer_svc.capture.discard, frame_id)
 
+    @app.post("/api/computer/pause", dependencies=[Depends(require_auth)])
+    async def computer_pause_endpoint() -> dict[str, Any]:
+        return computer_svc.pause()
+
+    @app.post("/api/computer/resume", dependencies=[Depends(require_auth)])
+    async def computer_resume_endpoint() -> dict[str, Any]:
+        return computer_svc.resume()
+
     @app.post("/api/computer/workflows/run")
     async def computer_workflow_run_endpoint(body: ComputerWorkflowBody, actor: UserIdentity = Depends(require_auth)) -> dict[str, Any]:
+        m_rows = engine.model_capabilities.list_all(only_verified_free=True)
         return await asyncio.to_thread(
             computer_svc.run_workflow,
             body.name,
             orchestrator=orchestrator,
             actor=actor,
+            model_rows=m_rows,
+            marker_text=body.marker_text,
         )
 
     @app.post("/api/computer/files", dependencies=[Depends(require_auth)])

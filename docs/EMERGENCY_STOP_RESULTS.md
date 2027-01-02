@@ -1,12 +1,14 @@
-# JARVIS v1.0.0-rc3 — Emergency Stop & Cancellation Results
+# JARVIS v1.0.0-rc4 — Emergency Stop & Split-Latency Cancellation Results
 
-| Cancellation Path | Mechanism | Measured Latency | Target (`<50 ms` signal) | Result |
-| :--- | :--- | :---: | :---: | :---: |
-| **`ActionCancellationController.cancel_all()`** | Monotonic generation bump + `threading.Event.set()` + RAM frame discard | **`0.008 ms`** *(UI roundtrip notice)* | `< 50 ms` | **PASS** |
-| **FastAPI `POST /api/computer/cancel`** | Thread-safe signal + `discard_all()` | `< 1 ms` server signal | `< 50 ms` | **PASS** |
-| **Desktop Stream Stop (`Stop`)** | IPC `AbortController` + upstream close (`e2e_electron_runner.py`) | **`52.09 ms`** *(16.7 ms prior run)* | Near `50 ms` E2E | **PASS** |
-| **Desktop Emergency Stop (`STOP`)** | Cancels `TaskJournal`, `voice.interruptAndReset()`, **and** `computerCancelAll()` concurrently | Immediate parallel signal | `< 50 ms` | **PASS** |
-| **Human Takeover / Focus Change** | `adapters/windows_uia.py` focus-change guard aborts typing | Pre-action abort | Immediate | **PASS** |
-| **Offline PC Cancel (`Workflow E`)** | Terminal `blocked` / `cancelled` prevents execution on future reconnect | `< 8 ms` | `< 50 ms` | **PASS** |
+We strictly separate **signal latency**, **execution stop latency**, and **resource cleanup latency** — never conflating signaling time with full teardown!
 
-*Honest note:* Stream UI stop latency varies `~16–52 ms` depending on Electron CPU scheduling; local backend action cancellation signaling consistently measures `< 1 ms` (`0.008 ms` observed in `e2e_v100rc3_computer_ui.py`).
+| Scenario | Signal Latency | Stop Latency | Cleanup Latency | Actions After Cancel | Result |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`cancel_all()` local (`e2e_v100rc4`)** | **`0.009 ms`** | immediate | RAM frames cleared | **`0`** | **PASS** |
+| **Browser Fill → Submit (`cancel_proof`)** | **`0.011 ms`** | **`0.0 ms`** *(next checkpoint)* | **`687.0 ms`** *(Chromium close)* | **`0`** | **PASS** |
+| **Browser Delayed `wait_for` (`cancel_proof`)** | **`0.037 ms`** | **`0.0 ms`** *(Event.wait wakeup)* | **`735.0 ms`** *(Chromium close)* | **`0`** | **PASS** |
+| **Real Calculator Mid-Expression (`real_calculator`)** | `< 0.1 ms` | immediate | window closed | **`0`** | **PASS** |
+| **Desktop Stream Stop (`e2e_electron_runner`)** | IPC abort | **`55.11 ms`** *(16–55 ms OS jitter)* | upstream closed | **`0`** | **PASS** |
+| **Offline PC Cancel (`workflow_e`)** | `< 1 ms` | `7.7 ms` | terminal `blocked`/`cancelled` | **`0`** | **PASS** |
+| **Pause / Resume Gate (`POST /api/computer/pause|resume`)** | `< 1 ms` | pauses at next checkpoint | unblocks on `cancel_all()` | **`0`** | **PASS** |
+| **Desktop `STOP` Button** | parallel | cancels `TaskJournal` + `voice` + `computer_use` | immediate | **`0`** | **PASS** |

@@ -246,7 +246,7 @@ def test_voice_api_endpoints_auth_privacy_and_real_tts() -> None:
             hdrs = {"Authorization": f"Bearer {token}"}
 
             # 1. Version bumped to 1.0.0-rc1
-            assert client.get("/api/version").json()["version"] == "1.0.0-rc3"
+            assert client.get("/api/version").json()["version"] == "1.0.0-rc4"
 
             # 2. Unauthenticated rejected
             assert client.get("/api/voice/status").status_code == 401

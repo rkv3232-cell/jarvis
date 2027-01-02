@@ -1,18 +1,17 @@
-# JARVIS v1.0.0-rc3 — Truthful Capability Matrix
+# JARVIS v1.0.0-rc4 — Truthful Capability Matrix (`REAL APP` vs `QA FIXTURE`)
 
-| # | Area | Status | Evidence Level | Notes |
-| :---: | :--- | :---: | :---: | :--- |
-| 1 | Cloud AI (`OpenRouter` `liquid` + `nemotron`) | **Live verified** | `LIVE_E2E` | `AUTO` Nemotron forwarding verified (`2/2` live Electron PASS); `liquid` compact `PromptBuilder` (`5/6` RC2) |
-| 2 | Cloud / Voice / Screen Privacy | **Live verified** | `LIVE_E2E` + `ISOLATED_TEST` | Default `local_only`, separate `explicitAudioConsent`, continuous screen capture `OFF`, Aadhaar/banking/OTP earliest block |
-| 3 | Tier 1 — Native Windows & Scoped Files | **Live verified** | `LIVE_E2E` + `ISOLATED_TEST` | Safe window list/focus/min/max/restore, extended telemetry, containment-enforced file ops + SHA-256 |
-| 4 | Tier 1.5 — External Win32 UIA (`WF-A`) | **Live verified** | `LIVE_E2E` | Disposable empty Edit → marker → readback → save → SHA-256 (`186.58 ms`, `passed=true`) |
-| 5 | Calculator (`WF-B`) | **Partially working** | `ISOLATED_TEST` | Preserves user Calc session; `458×24=10992` isolated math (`gui_keystrokes_sent: false`) |
-| 6 | Tier 2 — Isolated Playwright (`WF-C`) | **Live verified** | `LIVE_E2E` | Fresh ephemeral Chromium: heading, table, form, delayed element, modal (`2791.59 ms`) |
-| 7 | Tier 3 — Screen Vision One-Shot (`WF-D`) | **Local verified / Cloud blocked** | `LIVE_E2E` / `POLICY_LOCK` | Local `PrintWindow` preview + `78.62%` pixel diff + discard PASS; **`CLOUD_VISION: BLOCKED`** |
-| 8 | Tier 4 — OpenSky / NOCA / NemoClaw / Hermes / OpenClaw | **Boundary only** | `STATIC_ONLY` | OpenSky `TEMPLATE_ONLY_MISSING_CHECKOUT` on Laptop; `UI-TARS-desktop` permanently rejected |
-| 9 | Multi-Device Mesh (`WF-E` Offline PC) | **Partially working** | `ISOLATED_TEST` | Zero local fallback on offline PC (`initial=blocked`, `never_executes=true`); RAJ PC offline |
-| 10 | Voice — OS-Native TTS (`SAPI`) | **Live verified** | `LIVE_E2E` | `en-US` (`David`, `Zira`), `sync: analyser`; **`HINDI_VOICE_UNAVAILABLE`** |
-| 11 | Voice — Cloud STT (`Groq Whisper`) | **Live verified (EN/Tech)** | `LIVE_API` | DPAPI vault, `100 RPD` Free Tier (EN `1.00`, Tech `0.80`); **native human Hindi `NOT_RUN`** |
-| 12 | Emergency Stop & Cancellation | **Live verified** | `LIVE_E2E` | **`0.008 ms`** local cancel signal; parallel abort across tasks, voice, & computer-use |
-| 13 | Original 3D Robot + Companion + `Ctrl` Panel | **Live verified** | `LIVE_E2E` | `108` meshes, `56–59 FPS`, **`423.75 → 524.06 → 502.67 MB`** soak, `procs: 4`, `0` leaks |
-| 14 | Telegram / Wake-Word / Voice Cloning / Camera | **Disabled / Held** | `POLICY_LOCK` | All disabled per owner safety locks |
+| # | Area | Classification | Status | Evidence Class | Notes |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| 1 | **Microsoft Calculator GUI** (`458×24`, `125+375`, `1000÷4`, Clear) | **`REAL_APP`** | **Live verified** | `LIVE_E2E` | Language-independent UIA `InvokePattern` + localized `CalculatorResults` (`'प्रदर्शन 10,992 है'`), focus abort + cancel `actions_after_cancel=0` (`2401.04 ms`) |
+| 2 | **Microsoft Notepad** (Win11 `RichEditD2DPT`) | **`REAL_APP`** | **`BLOCKED`** *(safe separation)* | `LIVE_E2E` | Implemented end-to-end (`#32770` `IDOK=1` + reopen + SHA-256); honestly returned `EXISTING_NOTEPAD_SESSION_AMBIGUOUS` because Win11 restored user tab `JARVIS_FULL_AUDIT_HINGLISH.txt` |
+| 3 | **Public Docs Browser** (`docs.python.org`) | **`REAL_PUBLIC_READONLY`** | **Live verified** | `LIVE_E2E` | Isolated Playwright (`3106.04 ms`), read-only blocked form input, same-site link, section summary, `go_back`, 2-tab lifecycle, `0` errors |
+| 4 | **Emergency Stop & Cancellation** | **`REAL_APP` + `QA_FIXTURE`** | **Live verified** | `LIVE_E2E` | Signal **`0.009–0.037 ms`**, stop **`0.0 ms`** (next checkpoint), cleanup `687–735 ms` (Chromium), **`actions_after_cancel=0`**, Pause/Resume |
+| 5 | **Screen Vision v2** (1-shot, crop, diff, a11y) | **`QA_FIXTURE`** | **Local OK / Cloud `BLOCKED`** | `LIVE_E2E` / `POLICY_LOCK` | Continuous capture `OFF`, `Aadhaar UCL` blocked, `120×80` crop, `78.62%` `pixel_diff_only`, a11y metadata (`is_visual_understanding=false`); **`CLOUD_VISION: BLOCKED`** |
+| 6 | **QA Fixtures** (`workflow_a..c`, `workflow_e`) | **`QA_FIXTURE`** | **Verified** | `LIVE_E2E` / `ISOLATED_TEST` | Custom Win32 Editor, deterministic math, local `qa_site.html`, Offline PC zero fallback |
+| 7 | **Natural-Language Hinglish Actions** | **`REAL_APP` + `QA_FIXTURE`** | **Live verified** | `ISOLATED_TEST` | Notepad buffer, Calc GUI, Python Docs, page title, controls, last result, `Ruko Jarvis` (0 LLM calls) |
+| 8 | **Cloud AI** (`OpenRouter` `liquid` + `nemotron`) | **Cloud** | **Live verified (RC2/RC3)** | `LIVE_E2E` | Zero extra LLM calls in Phase 09C; `AUTO` Nemotron verified `2/2` in RC3 |
+| 9 | **Voice** (SAPI TTS `en-US` + Groq STT) | **Hybrid** | **Partial** | `LIVE_E2E` / `LIVE_API` | `peak=0.0471` audio sync; `HINDI_VOICE_UNAVAILABLE`; native human Hindi STT `NOT_RUN` |
+| 10 | **RAJ PC Deployment Scripts** | **Ops** | **Dry-run ready** | `STATIC_ONLY` | `v1.0.0-rc4` `PARSE_ERRORS=0`; physical RAJ PC offline |
+| 11 | **OpenSky / NOCA / NemoClaw / Hermes / OpenClaw** | **`BOUNDARY_ONLY`** | **Not installed (Laptop)** | `STATIC_ONLY` | `OpenSky: TEMPLATE_ONLY`; `UI-TARS-desktop` permanently rejected |
+| 12 | **Original 3D Robot + Companion + `Ctrl` Panel** | **Desktop** | **Live verified** | `LIVE_E2E` | `108` meshes, **`60 FPS`**, **`424.54 → 529.43 → 504.87 MB`**, `procs: 4`, `0` leaks |
+| 13 | **Telegram / Wake-Word / Voice Cloning / Camera** | **Held** | **Disabled / Held** | `POLICY_LOCK` | All disabled per owner safety locks |

@@ -309,7 +309,7 @@ def test_cloud_provider_full_api_chat_and_stream_path(tmp_path: Path) -> None:
     )
     headers = {"Authorization": "Bearer tok-cloud"}
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "1.0.0-rc3"
+        assert client.get("/api/version").json()["version"] == "1.0.0-rc4"
         r1 = client.post(
             "/api/chat",
             json={"text": "Aaj mera plan Hinglish mein explain karo.", "allow_cloud_chat": True},

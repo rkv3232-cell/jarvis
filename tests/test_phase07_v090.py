@@ -77,7 +77,7 @@ def test_cloud_privacy_excludes_sensitive_markers_on_chat_and_stream(tmp_path: P
     h = {"Authorization": "Bearer tok-priv"}
 
     with TestClient(app) as client:
-        assert client.get("/api/version").json()["version"] == "1.0.0-rc3"
+        assert client.get("/api/version").json()["version"] == "1.0.0-rc4"
 
         # 1. local_only blocks outbound call even when provider is configured!
         r_loc = client.post(

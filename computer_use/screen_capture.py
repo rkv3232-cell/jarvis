@@ -172,6 +172,113 @@ class ScreenCaptureService:
             except Exception:
                 pass
 
+    def crop_frame(self, frame_id: str, *, x: int, y: int, width: int, height: int) -> dict[str, Any]:
+        """Create a bounded RAM-only crop of an existing captured frame (zero disk writes)."""
+        src = self._frames.get(frame_id)
+        if not src:
+            return {"ok": False, "error_code": "FRAME_NOT_FOUND"}
+        h_max, w_max, _ = src.rgb_array.shape
+        x0 = max(0, min(int(x), w_max - 1))
+        y0 = max(0, min(int(y), h_max - 1))
+        x1 = max(x0 + 1, min(x0 + max(1, int(width)), w_max))
+        y1 = max(y0 + 1, min(y0 + max(1, int(height)), h_max))
+        cropped = src.rgb_array[y0:y1, x0:x1, :].copy()
+        png = _encode_png_rgb(cropped)
+        sha = hashlib.sha256(png).hexdigest()
+        fid = f"crop-{uuid.uuid4().hex[:10]}"
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        if len(self._frames) >= 4:
+            oldest = next(iter(self._frames))
+            self._frames.pop(oldest, None)
+        frame = CapturedFrame(
+            frame_id=fid,
+            hwnd=src.hwnd,
+            pid=src.pid,
+            title=src.title,
+            width=int(cropped.shape[1]),
+            height=int(cropped.shape[0]),
+            sha256=sha,
+            timestamp=ts,
+            png_bytes=png,
+            rgb_array=cropped,
+        )
+        self._frames[fid] = frame
+        return {
+            "ok": True,
+            "frame_id": fid,
+            "source_frame_id": frame_id,
+            "crop_box": {"x": x0, "y": y0, "width": frame.width, "height": frame.height},
+            "width": frame.width,
+            "height": frame.height,
+            "sha256": sha,
+            "size_bytes": len(png),
+            "preview_base64": base64.b64encode(png).decode("ascii"),
+            "continuous_capture": False,
+            "cloud_vision_status": "BLOCKED",
+        }
+
+    def explain_accessibility_tree(self, hwnd: int, *, max_nodes: int = 30) -> dict[str, Any]:
+        """Describe an approved window using ONLY accessibility-tree metadata (NOT visual understanding!)."""
+        meta = self.inspector.get_window_meta(hwnd)
+        if not meta:
+            return {"ok": False, "error_code": "WINDOW_NOT_FOUND"}
+        priv = evaluate_capture_target(
+            window_title=meta["raw_title"],
+            process_name=meta["process_name"],
+            explicit_window_selected=True,
+            one_shot_only=True,
+        )
+        if not priv.allowed:
+            return {"ok": False, "error_code": priv.code, "message": priv.reason}
+        ctrl_out = self.inspector.enumerate_controls(hwnd, max_controls=max_nodes)
+        if not ctrl_out.get("ok"):
+            return ctrl_out
+        roles: dict[str, int] = {}
+        nodes: list[dict[str, Any]] = []
+        for c in ctrl_out.get("controls", []):
+            r = str(c.get("role", "unknown"))
+            roles[r] = roles.get(r, 0) + 1
+            nodes.append({"role": r, "name": c.get("name", ""), "enabled": c.get("enabled", False)})
+        role_desc = ", ".join(f"{k}={v}" for k, v in sorted(roles.items())) or "no child Win32 controls exposed"
+        return {
+            "ok": True,
+            "hwnd": int(hwnd),
+            "title": meta["title"],
+            "source": "accessibility_tree_metadata",
+            "is_visual_understanding": False,
+            "summary": f"Window '{meta['title']}' ({meta['process_name']}) exposes {len(nodes)} safe control(s): {role_desc}.",
+            "roles": roles,
+            "nodes": nodes,
+        }
+
+    @staticmethod
+    def evaluate_vision_provider_metadata(model_rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """Read-only evaluation of zero-cost vision capabilities from sanitized model metadata."""
+        vision_candidates = []
+        for m in model_rows:
+            mods = [str(x).lower() for x in (m.get("input_modalities") or [])]
+            if "image" not in mods:
+                continue
+            vision_candidates.append(
+                {
+                    "model_id": m.get("model_id"),
+                    "pricing_eligibility": m.get("pricing_eligibility"),
+                    "lifecycle_stage": m.get("lifecycle_stage"),
+                    "rate_limit_hits": m.get("rate_limit_hits", 0),
+                    "reliability_note": m.get("reliability_note", ""),
+                }
+            )
+        return {
+            "cloud_vision_status": "BLOCKED",
+            "live_vision_uploaded": False,
+            "reason": (
+                "Catalog lists image-capable zero-cost models, lekin koi live-verified non-rate-limited "
+                "vision provider abhi authorized/verified nahi hai (no screenshot uploaded automatically)."
+            ),
+            "candidates": vision_candidates,
+            "local_ocr_or_vision_models": "DISABLED_BY_POLICY",
+        }
+
     def compare_frames(self, frame_a_id: str, frame_b_id: str) -> dict[str, Any]:
         fa = self._frames.get(frame_a_id)
         fb = self._frames.get(frame_b_id)
@@ -189,6 +296,8 @@ class ScreenCaptureService:
             "same_hash": fa.sha256 == fb.sha256,
             "changed_pixel_pct": changed_pct,
             "meaningful_change": changed_pct >= 0.5,
+            "measurement_type": "pixel_diff_only",
+            "is_visual_understanding": False,
         }
 
     def check_cloud_vision_request(

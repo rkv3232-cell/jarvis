@@ -29,7 +29,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '1.0.0-rc3',
+  desktopVersion: '1.0.0-rc4',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -846,6 +846,7 @@ export default function App() {
           {activeTab === 'control' && (
             <ComputerControlPanel
               connected={connected}
+              targetDevice={prefs.defaultTarget}
               onStateHint={(st, cap) => {
                 setAvatarState(st);
                 setCaption(cap);

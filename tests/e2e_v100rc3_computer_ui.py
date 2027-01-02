@@ -120,7 +120,7 @@ def run() -> dict[str, Any]:
                 async def _go():
                     async with _CDP(ws_url) as cdp:
                         await cdp.send("Page.bringToFront")
-                        await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v1.0.0-rc3')", 15.0)
+                        await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v1.0.0-rc4')", 15.0)
                         await cdp.wait_for("window.__jarvisAvatarDebug?.webglReady === true", 15.0)
                         await asyncio.sleep(1.5)
 

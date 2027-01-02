@@ -5,6 +5,15 @@
 ## 2026-12-31 — Day Agent (Main PC)
 - Verified RAJ PC (`i9-14900K`, `31.77 GB RAM`, `Intel UHD Graphics`, `E:` `132.34 GB` free) and cloned `hermes-agent/`, `openclaw/`, `NOCA/`, `NemoClaw/`. Skipped archived `UI-TARS-desktop` (CVE-2026-81735).
 
+## 2027-01-02 — Night Agent (Laptop) — Phase 09C (`v1.0.0-rc4` Real Windows UIA, Public Docs Browser, Split Cancellation & RAJ PC Prep)
+- **Empirical `hi-IN` Locale Discovery:** Probed live Win11 Hindi Notepad (`'अनामांकित - नोटपैड'`, `RichEditD2DPT`) and Calculator (`'कैल्क्यूलेटर'`, `'प्रदर्शन 10,992 है'`, language-independent `AutomationId`s).
+- **Real Apps & Safe Separation:** **`real_calculator` `LIVE_E2E PASS`** (`2401.04 ms`, `458×24=10992`, `125+375=500`, `1000÷4=250`, Clear, focus abort, `actions_after_cancel=0`, clean close). **`real_notepad` `BLOCKED` safely** (`EXISTING_NOTEPAD_SESSION_AMBIGUOUS`) to protect restored user tab `JARVIS_FULL_AUDIT_HINGLISH.txt` (zero QA Editor substitution!).
+- **Public Read-Only Browser (`docs.python.org`):** Isolated Playwright (`3106.04 ms`, `read_only_guard_verified=true`, same-site link, summary, `go_back`, 2-tab lifecycle, `0` errors).
+- **Hardened Cancellation & Target Guard:** Split-latency `ActionCancellationController` (`pause`/`resume`, `signal=0.009–0.037 ms`, `stop=0.0 ms`, `cleanup=687–735 ms`, `actions_after_cancel=0`), `TargetGuard`, `ScreenCapture v2` (`120×80` crop, `78.62%` `pixel_diff_only`, a11y metadata, `CLOUD_VISION: BLOCKED`).
+- **NL Hinglish Actions, `Ctrl` Panel `v1.0.0-rc4` & RAJ PC Scripts:** Added `REAL_APP` vs `QA_FIXTURE` vs `BOUNDARY_ONLY` matrix + Pause/Retry/Target badge; updated `raj_pc_{preflight,setup_launcher,discover_agents}.ps1` (`PARSE_ERRORS=0`, dry-run verified).
+- **Verification (0 live LLM calls):** `npm run build` (`1.97s`), **`102/102` pytest** (`55.00s`), **`5/5` `e2e_v100rc4_computer_ui`**, **`4/4` `e2e_v100`**, **`5/5` `e2e_v090`**, **`13/13` 3D**, **`18/18` Electron (`462 ms` cold, `152 ms` first chunk)**, **`14/14` soak (`60 FPS`, `424.54 → 529.43 → 504.87 MB`, `procs: 4`, `0` leaks)**.
+- **Next Step:** Phase 10 RAJ PC dual-machine deployment + clean-session real Notepad run (`docs/NEXT_PHASE.md`).
+
 ## 2027-01-02 — Night Agent (Laptop) — Phase 09B (`v1.0.0-rc3` Computer-Use, Screen Vision & Workflows A–E)
 - **Live `AUTO` Nemotron Verification (`2/2` exact cap):** Coding (`14006.1 ms`) + 2-line follow-up (`10610.9 ms`) both auto-routed & rendered **`Cloud • nemotron-3.5-lightning:free`** in real Electron (zero `EMPTY_RESPONSE`).
 - **Unified `computer_use/` + `Ctrl` Panel:** Built `contracts`, `cancellation` (`0.008 ms` signal), `scoped_files`, `screen_privacy` (Aadhaar/banking/OTP earliest block, continuous capture `OFF`, cloud vision `BLOCKED`), `window_inspector`, `screen_capture` (one-shot `PrintWindow` + pixel diff + discard), `workflows` A–E, and `service` (wired into `/api/computer/*`, Electron allowlist, Emergency Stop, and `ComputerControlPanel.tsx`).

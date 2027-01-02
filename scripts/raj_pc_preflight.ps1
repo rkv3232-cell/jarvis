@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Read-only RAJ PC preflight readiness tool (JARVIS v0.5.1).
-    Does NOT install software, modify firewalls, enable WSL, start services, or print secrets.
+    Read-only RAJ PC preflight readiness tool (JARVIS v1.0.0-rc4).
+    Does NOT install software, modify firewalls, alter services, copy DPAPI vaults, or print secrets.
 #>
 [CmdletBinding()]
 param(
@@ -34,12 +34,29 @@ function Test-Cli([string]$cmdName) {
     return [ordered]@{ installed = $false; path = $null }
 }
 
-$pyCmd = Get-Command python -ErrorAction SilentlyContinue
+function Test-Checkout([string]$name) {
+    $parent = Split-Path -Parent $ProjectPath
+    $p1 = Join-Path $parent $name
+    $p2 = Join-Path "E:\raj verma\Raj Projects" $name
+    try { if ([System.IO.Directory]::Exists($p1)) { return [ordered]@{ present = $true; path = $p1 } } } catch {}
+    try { if ([System.IO.Directory]::Exists($p2)) { return [ordered]@{ present = $true; path = $p2 } } } catch {}
+    return [ordered]@{ present = $false; path = $null }
+}
+
+$pyExe = $null
+$venvPy = Join-Path $ProjectPath ".venv\Scripts\python.exe"
+if (Test-Path -LiteralPath $venvPy) {
+    $pyExe = $venvPy
+} else {
+    $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pyCmd -and $pyCmd.Source -notmatch "WindowsApps") { $pyExe = $pyCmd.Source }
+}
+
 $pyVer = $null
 $pyPkgs = [ordered]@{}
-if ($pyCmd) {
-    $pyVer = (& $pyCmd.Source --version 2>&1 | Out-String).Trim()
-    $pkgOut = & $pyCmd.Source -c "import importlib.util, json; mods=['fastapi','uvicorn','httpx','psutil','playwright','mcp','pywinauto','comtypes','win32gui','pypdf','docx','openpyxl','yaml','pytest']; print(json.dumps({m: importlib.util.find_spec(m) is not None for m in mods}))" 2>$null
+if ($pyExe) {
+    $pyVer = (& $pyExe --version 2>&1 | Out-String).Trim()
+    $pkgOut = & $pyExe -c "import importlib.util, json; mods=['fastapi','uvicorn','pydantic','yaml','psutil','httpx','websockets','pytest','pypdf','docx','openpyxl','win32gui','win32crypt','comtypes','playwright','PIL','numpy','cv2','mcp']; print(json.dumps({m: importlib.util.find_spec(m) is not None for m in mods}))" 2>$null
     if ($pkgOut) {
         $parsed = $pkgOut | ConvertFrom-Json
         foreach ($prop in $parsed.PSObject.Properties) { $pyPkgs[$prop.Name] = [bool]$prop.Value }
@@ -55,32 +72,38 @@ if ($gitCmd -and (Test-Path (Join-Path $ProjectPath ".git"))) {
     $gitCommit = (& $gitCmd.Source -C $ProjectPath rev-parse HEAD 2>$null | Out-String).Trim()
 }
 
-$wslCmd = Get-Command wsl -ErrorAction SilentlyContinue
-$wslAvailable = [bool]$wslCmd
+$desktopDistOk = Test-Path -LiteralPath (Join-Path $ProjectPath "desktop\dist\index.html")
+$electronExeOk = Test-Path -LiteralPath (Join-Path $ProjectPath "desktop\node_modules\electron\dist\electron.exe")
+$reqManifestOk = Test-Path -LiteralPath (Join-Path $ProjectPath "requirements.txt")
+$notepadPkg = Get-AppxPackage Microsoft.WindowsNotepad -ErrorAction SilentlyContinue
+$calcPkg = Get-AppxPackage Microsoft.WindowsCalculator -ErrorAction SilentlyContinue
+$pwCacheDir = Join-Path $env:LOCALAPPDATA "ms-playwright"
+$pwChromiumOk = (Test-Path -LiteralPath $pwCacheDir) -and (@(Get-ChildItem -LiteralPath $pwCacheDir -Directory -Filter "chromium*" -ErrorAction SilentlyContinue).Count -gt 0)
 
 $providers = [ordered]@{}
 foreach ($pair in @(
-    @{ Name = "groq"; Key = "GROQ_API_KEY"; Model = "GROQ_MODEL" },
-    @{ Name = "openrouter"; Key = "OPENROUTER_API_KEY"; Model = "OPENROUTER_MODEL" },
-    @{ Name = "gemini"; Key = "GEMINI_API_KEY"; Model = "GEMINI_MODEL" },
-    @{ Name = "tavily_research"; Key = "TAVILY_API_KEY"; Model = "" }
+    @{ Name = "openrouter"; Key = "OPENROUTER_API_KEY" },
+    @{ Name = "groq"; Key = "GROQ_API_KEY" },
+    @{ Name = "gemini"; Key = "GEMINI_API_KEY" }
 )) {
     $kSet = -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($pair.Key))
-    $mSet = if ($pair.Model) { -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($pair.Model)) } else { $false }
-    $providers[$pair.Name] = [ordered]@{ api_key_present = $kSet; model_env_present = $mSet }
+    $providers[$pair.Name] = [ordered]@{ env_key_present = $kSet }
 }
 
+$dpapiVaultPresent = Test-Path -LiteralPath (Join-Path $ProjectPath "data\provider_secrets.dpapi")
+
 $report = [ordered]@{
-    generated_at_utc = (Get-Date).ToUniversalTime().ToString("o")
-    read_only        = $true
-    project_path     = $ProjectPath
-    git_commit       = $gitCommit
-    windows          = [ordered]@{
+    schema_version    = "1.0.0-rc4"
+    generated_at_utc  = (Get-Date).ToUniversalTime().ToString("o")
+    read_only         = $true
+    project_path      = $ProjectPath
+    git_commit        = $gitCommit
+    windows           = [ordered]@{
         caption = $os.Caption
         version = $os.Version
         build   = $os.BuildNumber
     }
-    hardware         = [ordered]@{
+    hardware          = [ordered]@{
         cpu_name = $cpu.Name
         cores    = $cpu.NumberOfCores
         logical  = $cpu.NumberOfLogicalProcessors
@@ -88,33 +111,40 @@ $report = [ordered]@{
         gpus     = $gpus
         drives   = $drives
     }
-    toolchains       = [ordered]@{
-        python       = $pyVer
-        node         = $nodeVer
-        git          = $gitVer
-        docker       = (Test-Cli "docker")
-        wsl_cli      = $wslAvailable
-        tailscale    = (Test-Cli "tailscale")
+    toolchains        = [ordered]@{
+        python_exe = $pyExe
+        python     = $pyVer
+        node       = $nodeVer
+        git        = $gitVer
+        docker     = (Test-Cli "docker")
+        tailscale  = (Test-Cli "tailscale")
     }
-    external_agents  = [ordered]@{
-        hermes       = (Test-Cli "hermes")
-        openclaw     = (Test-Cli "openclaw")
-        noca         = (Test-Cli "noca")
-        nemoclaw     = (Test-Cli "nemoclaw")
-        openshell    = (Test-Cli "openshell")
-        opensky      = (Test-Cli "opensky")
-        open_skydive = (Test-Cli "skydive")
+    manifests         = [ordered]@{
+        requirements_txt = $reqManifestOk
+        desktop_dist     = $desktopDistOk
+        electron_binary  = $electronExeOk
+        playwright_cache = $pwChromiumOk
     }
-    python_packages  = $pyPkgs
-    windows_uia_com  = [bool]$pyPkgs["comtypes"] -and [bool]$pyPkgs["win32gui"]
-    providers        = $providers
-    telegram         = [ordered]@{
-        token_present     = -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable("TELEGRAM_BOT_TOKEN"))
-        owner_id_present  = -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable("TELEGRAM_OWNER_CHAT_ID"))
-        polling_env_optin = ([Environment]::GetEnvironmentVariable("JARVIS_ENABLE_TELEGRAM_POLLING") -eq "1")
+    windows_apps      = [ordered]@{
+        notepad_installed    = [bool]$notepadPkg
+        notepad_version      = if ($notepadPkg) { $notepadPkg.Version } else { $null }
+        calculator_installed = [bool]$calcPkg
+        calculator_version   = if ($calcPkg) { $calcPkg.Version } else { $null }
     }
-    core_auth_token_present = -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable("JARVIS_CORE_TOKEN"))
-    secrets_printed  = $false
+    external_checkouts = [ordered]@{
+        hermes   = (Test-Checkout "hermes-agent")
+        openclaw = (Test-Checkout "openclaw")
+        noca     = (Test-Checkout "NOCA")
+        nemoclaw = (Test-Checkout "NemoClaw")
+        opensky  = (Test-Checkout "opensky")
+    }
+    python_packages   = $pyPkgs
+    windows_uia_com   = ([bool]$pyPkgs["comtypes"] -and [bool]$pyPkgs["win32gui"])
+    dpapi_vault_local = $dpapiVaultPresent
+    providers_env     = $providers
+    core_auth_present = -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable("JARVIS_CORE_TOKEN"))
+    telegram_optin    = ([Environment]::GetEnvironmentVariable("JARVIS_ENABLE_TELEGRAM_POLLING") -eq "1")
+    secrets_printed   = $false
 }
 
 $outDir = Split-Path -Parent $JsonOut
@@ -123,13 +153,14 @@ if ($outDir -and -not (Test-Path $outDir)) {
 }
 $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $JsonOut -Encoding UTF8
 
-Write-Host "=== JARVIS v0.5.1 RAJ PC Preflight (READ-ONLY) ===" -ForegroundColor Cyan
+Write-Host "=== JARVIS v1.0.0-rc4 RAJ PC Preflight (READ-ONLY) ===" -ForegroundColor Cyan
 Write-Host ("OS      : {0} ({1})" -f $report.windows.caption, $report.windows.version)
 Write-Host ("CPU/RAM : {0} | {1} GB RAM" -f $report.hardware.cpu_name, $report.hardware.ram_gb)
-Write-Host ("GPU     : {0}" -f ($report.hardware.gpus -join ", "))
 Write-Host ("Drives  : {0}" -f (($report.hardware.drives | ForEach-Object { "$($_.name): $($_.free_gb) GB free" }) -join " | "))
-Write-Host ("Tools   : Python={0} | Node={1} | Git={2} | Docker={3} | WSL={4}" -f $pyVer, $nodeVer, $gitVer, $report.toolchains.docker.installed, $wslAvailable)
+Write-Host ("Tools   : Python={0} | Node={1} | Git={2} | Tailscale={3}" -f $pyVer, $nodeVer, $gitVer, $report.toolchains.tailscale.installed)
 Write-Host ("Commit  : {0}" -f $gitCommit)
-Write-Host ("WinUIA  : {0} | Playwright={1} | MCP_SDK={2}" -f $report.windows_uia_com, $pyPkgs["playwright"], $pyPkgs["mcp"])
-Write-Host ("Agents  : Hermes={0} | OpenClaw={1} | NOCA={2} | NemoClaw={3} | OpenSky={4}" -f $report.external_agents.hermes.installed, $report.external_agents.openclaw.installed, $report.external_agents.noca.installed, $report.external_agents.nemoclaw.installed, $report.external_agents.opensky.installed)
-Write-Host ("Report  : {0} (outside Git tracking; zero secrets printed)" -f $JsonOut) -ForegroundColor Green
+Write-Host ("Desktop : dist={0} | electron={1} | playwright_cache={2}" -f $desktopDistOk, $electronExeOk, $pwChromiumOk)
+Write-Host ("Apps    : Notepad={0} ({1}) | Calculator={2} ({3})" -f $report.windows_apps.notepad_installed, $report.windows_apps.notepad_version, $report.windows_apps.calculator_installed, $report.windows_apps.calculator_version)
+Write-Host ("WinUIA  : {0} | DPAPI_local={1} (NEVER copy Laptop vault!)" -f $report.windows_uia_com, $dpapiVaultPresent)
+Write-Host ("Agents  : Hermes={0} | OpenClaw={1} | NOCA={2} | NemoClaw={3} | OpenSky={4}" -f $report.external_checkouts.hermes.present, $report.external_checkouts.openclaw.present, $report.external_checkouts.noca.present, $report.external_checkouts.nemoclaw.present, $report.external_checkouts.opensky.present)
+Write-Host ("Report  : {0} (zero secrets printed)" -f $JsonOut) -ForegroundColor Green

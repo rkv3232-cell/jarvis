@@ -192,6 +192,7 @@ class ConversationEngine:
         provider_registry: Optional[ProviderRegistry] = None,
         model_capabilities: Optional[ModelCapabilityRegistry] = None,
         historical_db_path: Optional[Path] = None,
+        computer_service: Optional[Any] = None,
     ) -> None:
         self.repo_root = Path(repo_root)
         self.orchestrator = orchestrator
@@ -210,6 +211,7 @@ class ConversationEngine:
         )
         self.provider_registry = provider_registry
         self.model_capabilities = model_capabilities or build_default_model_registry()
+        self.computer_service = computer_service
         soul_path = self.repo_root / "config" / "SOUL.md"
         self.soul_prompt = soul_path.read_text(encoding="utf-8")[:2600] if soul_path.exists() else "Use crisp natural Roman Hinglish. Never fake success."
 
@@ -479,6 +481,15 @@ class ConversationEngine:
                     already_open=bool(data.get("already_open")),
                     state=task_dict["state"],
                 )
+
+        # 7.5 Explicit safe natural-language computer-use actions (zero LLM calls!)
+        elif self.computer_service is not None and (nl_cu := await asyncio.to_thread(self.computer_service.run_nl_computer_command, clean_text)) is not None:
+            reply = format_response(str(nl_cu.get("reply") or ""), single_word=route.single_word_requested)
+            ok = bool(nl_cu.get("ok"))
+            provenance = str(nl_cu.get("provenance") or "computer_use")
+            data = dict(nl_cu.get("data") or {})
+            if nl_cu.get("semantic_state"):
+                data["semantic_state"] = nl_cu["semantic_state"]
 
         # 8. Capabilities intro
         elif route.reason == "capabilities_chat":
