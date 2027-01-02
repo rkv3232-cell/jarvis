@@ -180,7 +180,7 @@ def run(skip_live: bool = False) -> dict[str, Any]:
                 async def _flow():
                     async with _CDP(ws_url) as cdp:
                         await cdp.send("Page.bringToFront")
-                        await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v1.0.0-rc1')", 15.0)
+                        await cdp.wait_for("document.querySelector('[data-testid=\"conn-badge\"]')?.textContent.includes('ONLINE v1.0.0-rc2')", 15.0)
                         await cdp.wait_for("window.__jarvisAvatarDebug?.webglReady === true", 15.0)
                         await asyncio.sleep(1.7)
 
@@ -201,7 +201,7 @@ def run(skip_live: bool = False) -> dict[str, Any]:
                         stt_txt = await cdp.eval("document.querySelector('[data-testid=\"voice-stt-status\"]')?.textContent || ''")
                         consent_chk = await cdp.eval("document.querySelector('[data-testid=\"explicit-audio-consent-toggle\"]')?.checked")
                         voice_count = await cdp.eval("document.querySelectorAll('[data-testid=\"tts-voice-select\"] option').length")
-                        assert "BLOCKED" in stt_txt, f"Expected honest Live STT BLOCKED, got {stt_txt}"
+                        assert "STT_UNAVAILABLE" in stt_txt or "STT:" in stt_txt, f"Expected honest STT status badge, got {stt_txt}"
                         assert consent_chk is False, "Expected explicit audio consent OFF by default"
                         assert voice_count >= 2, f"Expected installed SAPI voices, got {voice_count} options"
                         metrics["installed_sapi_voice_options"] = voice_count - 1

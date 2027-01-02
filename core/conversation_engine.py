@@ -16,6 +16,7 @@ from core.context_manager import ContextManager
 from core.contracts import IncomingCommand, TargetDevice, UserIdentity
 from core.intent_router import RouteCategory, route_user_message
 from core.orchestrator import CommandOrchestrator
+from core.prompt_builder import build_prompt
 from core.response_formatter import format_response
 from core.verification_policy import validate_completion_evidence
 from documents.document_qa import answer_document_question
@@ -485,7 +486,7 @@ class ConversationEngine:
             provenance = "jarvis_core"
 
         # 9. Honest capability boundaries for deferred tool categories when cloud chat is not opted in
-        elif route.category in {RouteCategory.BROWSER, RouteCategory.COMPUTER_USE, RouteCategory.SCHEDULE, RouteCategory.RESEARCH, RouteCategory.CODING} and not (allow_cloud_chat and self.provider_registry is not None and cloud_route):
+        elif route.category in {RouteCategory.BROWSER, RouteCategory.COMPUTER_USE, RouteCategory.SCHEDULE, RouteCategory.RESEARCH, RouteCategory.CODING} and not (cloud_allowed and self.provider_registry is not None and cloud_route):
             reply = (
                 f"Sir, '{route.category.value}' category ke liye direct live chat tool dispatch "
                 "yahan wired nahi hai (no fake execution). Approved endpoints/MCP tools use karein."
@@ -522,15 +523,30 @@ class ConversationEngine:
                 provenance = "privacy_block"
                 data = {"privacy_audit": privacy_audit, "routing_decision": routing_info}
             else:
-                # Honor owner configured provider model unless manual_model explicitly picked
+                # Model-aware compact prompt preserves mandatory honesty/safety rules while preventing
+                # mandatory-reasoning models from exhausting max_tokens on redundant SOUL prose.
+                target_model_id = (manual_model.strip() if manual_model else "") or (
+                    route_dec.selected_model or getattr(self.provider_registry.get_provider(cloud_route[0]), "_default_model", "") or ""
+                )
+                built_prompt = build_prompt(
+                    category=task_cat,
+                    text=clean_text,
+                    model_id=target_model_id,
+                    single_word=route.single_word_requested,
+                    short_summary=route.is_short_summary,
+                )
+                routing_info["prompt_mode"] = built_prompt.mode
+                routing_info["prompt_chars"] = built_prompt.char_count
+                routing_info["prefer_buffered"] = built_prompt.prefer_buffered
                 req = ProviderRequest(
                     messages=decision.outbound_messages,
-                    system_prompt=self.soul_prompt,
-                    model=(manual_model.strip() if manual_model else None),
-                    max_tokens=1024,  # headroom for free reasoning models during stream=true (reasoning cannot be disabled when streaming on OpenRouter)
+                    system_prompt=built_prompt.system_prompt,
+                    model=(target_model_id or None),
+                    max_tokens=built_prompt.recommended_max_tokens,
                     timeout_sec=25.0,
                     contains_private_context=decision.contains_private_context,
                     disable_reasoning=True,
+                    prefer_buffered=built_prompt.prefer_buffered,
                 )
                 try:
                     resp = await self.provider_registry.generate_with_route(cloud_route, req)
@@ -776,15 +792,29 @@ class ConversationEngine:
             )
             return
 
+        target_model_id = (manual_model.strip() if manual_model else "") or (
+            route_dec.selected_model or getattr(self.provider_registry.get_provider(cloud_route[0]), "_default_model", "") or ""
+        )
+        built_prompt = build_prompt(
+            category=task_cat,
+            text=clean_text,
+            model_id=target_model_id,
+            single_word=route.single_word_requested,
+            short_summary=route.is_short_summary,
+        )
+        routing_info["prompt_mode"] = built_prompt.mode
+        routing_info["prompt_chars"] = built_prompt.char_count
+        routing_info["prefer_buffered"] = built_prompt.prefer_buffered
         ev_cancel = cancel_event or asyncio.Event()
         req = ProviderRequest(
             messages=decision.outbound_messages,
-            system_prompt=self.soul_prompt,
-            model=(manual_model.strip() if manual_model else None),
-            max_tokens=1024,  # headroom for free reasoning models during stream=true (reasoning cannot be disabled when streaming on OpenRouter)
+            system_prompt=built_prompt.system_prompt,
+            model=(target_model_id or None),
+            max_tokens=built_prompt.recommended_max_tokens,
             timeout_sec=25.0,
             contains_private_context=decision.contains_private_context,
             disable_reasoning=True,
+            prefer_buffered=built_prompt.prefer_buffered,
             cancel_event=ev_cancel,
         )
 

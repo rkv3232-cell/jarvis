@@ -235,6 +235,7 @@ class ProviderRegistry:
             timeout_sec=request.timeout_sec,
             contains_private_context=request.contains_private_context,
             disable_reasoning=request.disable_reasoning,
+            prefer_buffered=request.prefer_buffered,
             cancel_event=request.cancel_event,
         )
 
@@ -299,13 +300,15 @@ class ProviderRegistry:
                 last_error = exc
                 continue
 
+            use_buffered = (not caps.streaming) or bool(getattr(request, "prefer_buffered", False))
             yield (
                 "meta",
                 {
                     "provider_id": pid,
                     "model": model_id,
-                    "streaming": bool(caps.streaming),
-                    "buffered": (not caps.streaming),
+                    "streaming": (not use_buffered),
+                    "buffered": use_buffered,
+                    "delivery_mode": ("buffered" if use_buffered else "incremental"),
                     "source_kind": src_kind,
                 },
             )
@@ -313,30 +316,42 @@ class ProviderRegistry:
             emitted_any = False
             total_chars = 0
             try:
-                if caps.streaming:
-                    async for delta in provider.stream_generate(req):
-                        if req.cancel_event and req.cancel_event.is_set():
-                            yield (
-                                "cancelled",
-                                {
-                                    "provider_id": pid,
-                                    "partial_chars": total_chars,
-                                    "ttft_ms": ttft_ms,
-                                },
-                            )
-                            return
-                        if ttft_ms is None:
+                if not use_buffered:
+                    try:
+                        async for delta in provider.stream_generate(req):
+                            if req.cancel_event and req.cancel_event.is_set():
+                                yield (
+                                    "cancelled",
+                                    {
+                                        "provider_id": pid,
+                                        "partial_chars": total_chars,
+                                        "ttft_ms": ttft_ms,
+                                    },
+                                )
+                                return
+                            if ttft_ms is None:
+                                ttft_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+                            emitted_any = True
+                            total_chars += len(delta)
+                            yield ("delta", {"text": delta})
+                    except ProviderError as st_exc:
+                        # Honest single buffered fallback ONLY when zero visible chunks were emitted
+                        # and the upstream error was EMPTY_RESPONSE (never retry mid-stream!).
+                        if (not emitted_any) and st_exc.code == ProviderErrorCode.EMPTY_RESPONSE and req.disable_reasoning:
+                            resp = await provider.generate(req)
                             ttft_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
-                        emitted_any = True
-                        total_chars += len(delta)
-                        yield ("delta", {"text": delta})
+                            emitted_any = True
+                            total_chars = len(resp.text)
+                            yield ("delta", {"text": resp.text, "buffered": True, "delivery_mode": "buffered_fallback"})
+                        else:
+                            raise
                 else:
-                    # Explicit buffered fallback labeling for non-streaming providers
+                    # Explicit buffered delivery (e.g. reasoning.mandatory=False models run faster & cleaner non-stream!)
                     resp = await provider.generate(req)
                     ttft_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
                     emitted_any = True
                     total_chars = len(resp.text)
-                    yield ("delta", {"text": resp.text, "buffered": True})
+                    yield ("delta", {"text": resp.text, "buffered": True, "delivery_mode": "buffered"})
 
                 if not emitted_any:
                     raise ProviderError(

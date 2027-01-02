@@ -25,8 +25,9 @@ class VoiceService:
         *,
         registry: Optional[VoiceProviderRegistry] = None,
         cancellation: Optional[VoiceCancellationRegistry] = None,
+        secret_store: Any = None,
     ) -> None:
-        self.registry = registry or VoiceProviderRegistry()
+        self.registry = registry or VoiceProviderRegistry(secret_store=secret_store)
         self.cancellation = cancellation or VoiceCancellationRegistry()
 
     def status(self) -> dict[str, Any]:

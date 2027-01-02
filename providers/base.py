@@ -100,6 +100,7 @@ class ProviderRequest:
     timeout_sec: float = 15.0
     contains_private_context: bool = False
     disable_reasoning: bool = False
+    prefer_buffered: bool = False
     cancel_event: Optional[asyncio.Event] = None
 
 

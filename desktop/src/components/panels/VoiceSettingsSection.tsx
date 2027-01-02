@@ -39,12 +39,13 @@ export const VoiceSettingsSection: React.FC<VoiceSettingsSectionProps> = ({
 }) => {
   const voices = voiceStatus?.voices || [];
   const ttsReady = voiceStatus?.tts_status === 'SYSTEM_NATIVE_READY';
-  const sttStatus = voiceStatus?.live_stt_status || 'BLOCKED';
+  const sttReady = voiceStatus?.live_stt_status === 'READY';
+  const hindiMissing = (voiceStatus?.hindi_voices_installed ?? 0) === 0 && !voiceStatus?.cloud_tts_ready;
 
   return (
     <div className="card" data-testid="voice-settings-section">
       <div className="card-row">
-        <strong>Voice &amp; Speech (v1.0.0-rc1)</strong>
+        <strong>Voice &amp; Speech (v1.0.0-rc2)</strong>
         <span className={`pill mono ${ttsReady ? 'pill-ok' : 'pill-warn'}`} data-testid="voice-state-pill">
           {VOICE_STATE_LABELS[voiceState]}
         </span>
@@ -52,12 +53,18 @@ export const VoiceSettingsSection: React.FC<VoiceSettingsSectionProps> = ({
 
       <div className="toolbar-group" style={{ gap: 5 }}>
         <span className={`pill mono ${ttsReady ? 'pill-ok' : 'pill-err'}`} data-testid="voice-tts-status">
-          TTS: {voiceStatus?.tts_status || 'CHECKING'}
+          {ttsReady ? 'SYSTEM_NATIVE_READY' : 'TTS_UNAVAILABLE'}
         </span>
-        <span className={`pill mono ${sttStatus === 'READY' ? 'pill-ok' : 'pill-warn'}`} data-testid="voice-stt-status">
-          Live STT: {sttStatus}
+        {voiceStatus?.cloud_tts_ready && (
+          <span className="pill mono pill-ok" data-testid="voice-cloud-tts-status">CLOUD_TTS_READY</span>
+        )}
+        {hindiMissing && (
+          <span className="pill mono pill-warn" data-testid="voice-hindi-status">HINDI_VOICE_UNAVAILABLE</span>
+        )}
+        <span className={`pill mono ${sttReady ? 'pill-ok' : 'pill-warn'}`} data-testid="voice-stt-status">
+          {sttReady ? `STT: ${voiceStatus?.default_stt_provider}` : 'STT_UNAVAILABLE'}
         </span>
-        <span className="pill mono">Wake Word: OFF (Policy)</span>
+        <span className="pill mono">Wake Word: OFF</span>
         <span className="pill mono">Clone: {voiceStatus?.voice_cloning || 'ON HOLD'}</span>
       </div>
 

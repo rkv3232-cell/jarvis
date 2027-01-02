@@ -53,6 +53,9 @@ interface ChatPanelProps {
   onSpeakMessage?: (text: string) => Promise<void>;
   onStopPlayback?: () => void;
   onTogglePausePlayback?: () => void;
+  micPermissionDenied?: boolean;
+  sttReady?: boolean;
+  ttsReady?: boolean;
 }
 
 function shortSourceLabel(m: ConversationMessage): string {
@@ -109,6 +112,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onSpeakMessage,
   onStopPlayback,
   onTogglePausePlayback,
+  micPermissionDenied = false,
+  sttReady = false,
+  ttsReady = false,
 }) => {
   const [draft, setDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -442,7 +448,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   <div className="msg-diag mono" data-testid={`msg-diag-${idx}`}>
                     <div>provenance: {m.provenance || 'jarvis_core'} • mode: {m.privacyMode || privacyMode}</div>
                     {m.providerId && <div>provider: {m.providerId} • model: {m.model || 'default'}</div>}
-                    {m.ttftMs !== undefined && <div>ttft: {m.ttftMs} ms • {m.buffered ? 'buffered' : 'stream'}</div>}
+                    {m.ttftMs !== undefined && <div>ttft: {m.ttftMs} ms • {m.buffered ? 'buffered' : 'incremental stream'}</div>}
                     {m.sentCount !== undefined && (
                       <div>sent_msgs: {m.sentCount} • excluded: {(m.excludedSources || []).join(', ') || 'none'}</div>
                     )}
@@ -520,17 +526,29 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </div>
 
             <span className="muted mono" style={{ fontSize: 10 }} data-testid="voice-privacy-chip">
-              {micActive
-                ? 'MIC ON'
-                : playbackActive
-                  ? 'SPEAKING'
-                  : voiceState === 'synthesizing'
-                    ? 'SYNTH...'
-                    : privacyMode === 'local_only' || privacyMode === 'private_session'
-                      ? 'Audio: Local'
-                      : explicitAudioConsent
-                        ? 'Audio: Consent ON'
-                        : 'Audio: Consent OFF'}
+              {micPermissionDenied
+                ? 'MIC_PERMISSION_REQUIRED'
+                : micActive
+                  ? 'LISTENING'
+                  : voiceState === 'transcribing'
+                    ? 'TRANSCRIBING'
+                    : playbackActive
+                      ? 'SPEAKING'
+                      : voiceState === 'synthesizing'
+                        ? 'SYNTH...'
+                        : voiceState === 'interrupted'
+                          ? 'INTERRUPTED'
+                          : sending
+                            ? 'THINKING'
+                            : `${ttsReady ? 'SAPI' : 'NO-TTS'} • ${
+                                privacyMode === 'local_only' || privacyMode === 'private_session'
+                                  ? 'Audio:Local'
+                                  : explicitAudioConsent && sttReady
+                                    ? 'STT:Cloud'
+                                    : sttReady
+                                      ? 'Consent:OFF'
+                                      : 'STT:OFF'
+                              }`}
             </span>
           </div>
         )}

@@ -237,7 +237,11 @@ export interface VoiceStatusResponse {
   voice_cloning: string;
   wake_word: string;
   live_stt_status: string;
+  default_stt_provider?: string;
   tts_status: string;
+  cloud_tts_ready?: boolean;
+  hindi_voices_installed?: number;
+  readiness_flags?: string[];
   default_tts_provider: string;
   active_turn_id: number;
   stt_providers: VoiceProviderRow[];

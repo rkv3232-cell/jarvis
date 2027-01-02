@@ -28,7 +28,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '1.0.0-rc1',
+  desktopVersion: '1.0.0-rc2',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -836,6 +836,9 @@ export default function App() {
               onSpeakMessage={(txt) => voice.speakText(txt, { forceSpeak: true, isVoiceCommand: true }).then(() => undefined)}
               onStopPlayback={voice.stopPlayback}
               onTogglePausePlayback={voice.togglePausePlayback}
+              micPermissionDenied={voice.micPermissionDenied}
+              sttReady={voice.voiceStatus?.live_stt_status === 'READY'}
+              ttsReady={voice.voiceStatus?.tts_status === 'SYSTEM_NATIVE_READY'}
             />
           )}
           {activeTab === 'tasks' && (

@@ -26,9 +26,12 @@ class OpenRouterProvider(GroqProvider):
 
     def _build_payload(self, request: ProviderRequest, *, stream: bool) -> dict[str, Any]:
         payload = super()._build_payload(request, stream=stream)
-        # Send reasoning disable only on non-streaming requests until streaming compatibility
-        # is verified per model (prevents HTTP 400 observed on stream=true + reasoning:false).
-        if request.disable_reasoning and not stream:
+        # Models where reasoning is mandatory reject reasoning:{enabled:false} with HTTP 400.
+        # On stream=false, pass reasoning:{enabled:false} only when not mandatory; on stream=true omit
+        # to stay compatible with OpenRouter endpoint validation.
+        model_id = str(payload.get("model") or "")
+        mandatory_reasoning = model_id in {"liquid/lfm-3-1.7b:free"}
+        if request.disable_reasoning and not stream and not mandatory_reasoning:
             payload["reasoning"] = {"enabled": False}
         return payload
 

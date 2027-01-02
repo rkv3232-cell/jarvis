@@ -167,6 +167,10 @@ class ProviderSecretStore:
                 "last_success_at",
                 "last_latency_ms",
                 "last_error_code",
+                "stt_free_verified",
+                "stt_model",
+                "stt_ratelimit_rpd",
+                "stt_last_verified_at",
             }
             old_model = str(all_meta[provider_id].get("model") or "").strip()
             new_model = str(patch["model"]).strip() if "model" in patch else old_model

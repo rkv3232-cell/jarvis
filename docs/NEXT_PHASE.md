@@ -1,13 +1,16 @@
-# Next Phase Plan — Phase 09 Desktop Cloud Prompt Fix, RAJ PC Cutover & Production QA (`v1.0.0`)
+# Next Phase Plan — Phase 09B Screen Understanding & Safe Computer-Use Architecture
 
-## Completed in `v1.0.0-rc1` (Phase 08)
-- **Live OpenRouter Streaming Fix Re-Verified (`REQ 1 & 2/4`):** `liquid/lfm-3-1.7b:free` (`15` chunks, `2689 ms`) & `nvidia/nemotron-3.5-lightning:free` (`6` chunks, `5691 ms`) — Phase 07 HTTP `400` resolved!
-- **Full Modular Voice Subsystem (`voice/` + `desktop/src/voice/`):** Strict WAV validation, 20 Hz real RMS envelope, speech formatter secret/OTP/Aadhaar/emoji/MD redaction, separate `explicitAudioConsent` gate (`retain_raw_audio: false`), monotonic `VoiceCancellationRegistry`, real **Windows SAPI `System.Speech` TTS**, Web Audio `GainNode` + `AnalyserNode` (`600ms` decode timeout + `40ms` pump), editable transcript preview, `VoiceSettingsSection`, `ChatPanel` Voice Bar, real 3D robot `audioLevel` lip-sync (`peak=0.0964`, `sync: analyser`).
-- **Verification:** **`87/87` pytest**, **`4/4` non-live `e2e_v100`**, **`5/5` non-live `e2e_v090`**, **`13/13` 3D E2E**, **`18/18` Electron E2E**, **`14/14` soak (`56 FPS`, `0` leaked procs)**.
+## Completed in `v1.0.0-rc2` (Phase 09A)
+- **Root-Caused & Fixed `EMPTY_RESPONSE`:** Confirmed `liquid/lfm-3-1.7b:free` has `reasoning.mandatory: True` and `nvidia/nemotron-3.5-lightning:free` has `reasoning.mandatory: False`. Built compact model-aware `core/prompt_builder.py` + single pre-output buffered fallback + fixed `AUTO` model forwarding bug (`core/conversation_engine.py`).
+- **Activated Live Free-Tier Groq STT:** Migrated owner-authorized `GROQ_API_KEY` into Windows DPAPI vault (`openrouter_cloud` untouched). Verified `whisper-large-v3-turbo` (`x-ratelimit-limit-requests: 100` Free Tier; EN `1.00`, mixed tech `0.80`, Hinglish-via-en-TTS `0.50`). Respected Sarvam `402`.
+- **Crushed Voice RAM Regression (`590.72 → 383.24 MB`) & Event-Loop Stall (`1483 → 153.72 ms`):** Lazy `enumerateDevices()`, lazy audio engines, `3s` idle `AudioContext.close()`, removed synchronous PowerShell `list_voices()` from `capabilities_dashboard()`.
+- **Verification:** **`94/94` pytest**, **`5/6` live Electron desktop**, **`4/4` non-live `e2e_v100` (`peak=0.3145`)**, **`5/5` non-live `e2e_v090`**, **`13/13` 3D**, **`18/18` Electron**, **`14/14` soak (`60 FPS`, `423.71 → 549.66 → 473.85 MB`, `procs: 4`, `0` leaks)**.
 
-## Phase 09 Priorities (Path to True `v1.0.0` Production Release)
-1. **Desktop Streaming Reasoning Budget Fix:** Add a compact chat system prompt mode + explicit `buffered (reasoning: false)` fallback option for OpenRouter reasoning models so desktop chat replies succeed reliably in `<1.5s` without burning `1024` hidden thinking tokens.
-2. **Computer-Use & Safe Automation Architecture (RAJ PC Primary):** Evaluate & integrate an approved **isolated** computer-use adapter behind `PolicyEngine` + `TaskTruthEngine` (never bypassing verification or running destructive commands unapproved). Keep laptop focused on lightweight UI/HUD + control.
-3. **Optional STT Activation (When Credits Confirmed):** Confirm active Sarvam or free-tier Groq Whisper key to unlock live Hindi/Hinglish voice dictation (`LIVE_STT`).
-4. **Electron Utility Process Trim:** Lazy-enumerate audio devices only when `Config` opens or `Mic` is clicked to see if baseline tree RAM drops back closer to `~410–450 MB`.
-5. **RAJ PC Online Cutover:** Dual-machine live mesh test (`LAPTOP` ↔ `RAJ PC`), single Telegram receiver activation, optional zero-key weather, and signed portable `.exe` packaging on `E:`.
+## Recommended Phase 09B — Screen Understanding & Safe Computer-Use Architecture (PC-First)
+1. **Tiered Control Stack (Zero Fragile Click-Spam!):**
+   - **Tier 1 — Native Deterministic Windows APIs / Win32 UIA (`adapters/windows_uia.py`):** Fastest, safest, zero vision tokens (`Calculator`, `Notepad`, `Window list`, focus/bounds, file ops).
+   - **Tier 2 — Playwright Structured DOM (`adapters/browser_playwright.py`):** Web automation via accessibility tree / selectors instead of brittle screenshots.
+   - **Tier 3 — Opt-In On-Demand Vision Screenshot Understanding (Explicit L3 Approval Only!):** Single-frame screenshot **only when requested** (NEVER continuous background capture!), redacted/cropped preview shown before cloud vision upload, strictly gated by `PolicyEngine` + `cloud_privacy.py`.
+   - **Tier 4 — Isolated Computer-Use Adapter (`RAJ PC` Primary):** Connect approved sandboxed runner (`Agent-S` / `OpenSky`-style boundary / `NOCA`) behind `PolicyEngine` L3 confirmation + `TaskTruthEngine` independent post-action readback verification. No agent may self-approve or mark `COMPLETED`.
+2. **Safety Guardrails for Phase 09B:** Single-step confirm for L3 destructive/external actions, Emergency Stop aborting mouse/keyboard/browser hooks in `<50 ms`, Aadhaar UCL / banking / OTP / password windows hard-blocked from screenshot capture, zero autonomous payments/publishing.
+3. **Also Finish in Phase 09B:** Bounded live Electron verification of `nvidia/nemotron-3.5-lightning:free`, optional owner manual Hindi STT mic check, and **RAJ PC online dual-machine cutover**.

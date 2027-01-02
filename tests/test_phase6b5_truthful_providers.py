@@ -90,7 +90,7 @@ def test_provider_config_api_zero_echo_and_qa_fixture_excluded(tmp_path: Path) -
     h = {"Authorization": "Bearer tok-cfg"}
     fake = "gsk_SYNTHFAKE_NO_ECHO_9999"
     with TestClient(app_empty) as client:
-        assert client.get("/api/version").json()["version"] == "1.0.0-rc1"
+        assert client.get("/api/version").json()["version"] == "1.0.0-rc2"
         c0 = client.get("/api/providers/config", headers=h).json()
         assert c0["ai_configuration_required"] is True
         assert c0["live_ready_count"] == 0

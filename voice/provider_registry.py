@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from voice.adapters.cloud_tts_stubs import EdgeTTSOptInAdapter, SarvamTTSAdapter
 from voice.adapters.stt_adapters import GroqWhisperSTTAdapter, SarvamSTTAdapter, WindowsSapiSTTAdapter
@@ -17,10 +17,24 @@ class VoiceProviderRegistry:
         *,
         stt_adapters: Optional[list[BaseSTTAdapter]] = None,
         tts_adapters: Optional[list[BaseTTSAdapter]] = None,
+        secret_store: Any = None,
     ) -> None:
+        self._secret_store = secret_store
+        groq_key = None
+        groq_stt_free_verified = False
+        if secret_store is not None:
+            try:
+                groq_key = secret_store.get_key("groq_cloud")
+                meta = secret_store.read_meta().get("groq_cloud") or {}
+                # Only treat Groq STT as zero-cost verified when explicitly flagged free-tier verified in vault meta.
+                groq_stt_free_verified = bool(groq_key and meta.get("free_tier_only", True) and meta.get("stt_free_verified", False))
+            except Exception:
+                groq_key = None
+                groq_stt_free_verified = False
+
         stt_list = stt_adapters or [
+            GroqWhisperSTTAdapter(api_key=groq_key, zero_cost_verified=groq_stt_free_verified),
             SarvamSTTAdapter(),
-            GroqWhisperSTTAdapter(),
             WindowsSapiSTTAdapter(),
         ]
         tts_list = tts_adapters or [

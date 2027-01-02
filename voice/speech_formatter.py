@@ -36,9 +36,14 @@ _TECH_ABBR = (
     (re.compile(r"\bHTTP\b"), "H T T P"),
     (re.compile(r"\bPDF\b"), "P D F"),
     (re.compile(r"\bUI\b"), "U I"),
+    (re.compile(r"\bFPS\b"), "F P S"),
+    (re.compile(r"\bWi-?Fi\b", re.IGNORECASE), "why-fye"),
     (re.compile(r"\bGB\b"), "G B"),
     (re.compile(r"\bMB\b"), "M B"),
+    (re.compile(r"\bKB\b"), "K B"),
     (re.compile(r"\bms\b"), "milliseconds"),
+    (re.compile(r"(\d{4})-(\d{2})-(\d{2})"), r"\3 slash \2 slash \1"),
+    (re.compile(r"\b(\d{1,2}):(\d{2})\b"), r"\1 \2"),
     (re.compile(r"(\d+(?:\.\d+)?)%"), r"\1 percent"),
 )
 

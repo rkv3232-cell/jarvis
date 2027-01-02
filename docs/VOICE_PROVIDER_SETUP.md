@@ -1,28 +1,20 @@
-# JARVIS v1.0.0-rc1 — Voice Provider Setup
+# JARVIS v1.0.0-rc2 — Voice Provider Setup
 
 ## Active OS-Native TTS (Zero Downloads, Zero Cost)
-
 - **Provider:** `windows_sapi_tts` (`System.Speech.Synthesis`)
-- **Status:** **`SYSTEM_NATIVE_READY`** (offline, zero network calls, zero local AI model downloads)
-- **Discovered Voices on This Laptop:**
-  - `Microsoft David Desktop` (`en-US`, Male)
-  - `Microsoft Zira Desktop` (`en-US`, Female)
-- **Volume Guarantee:** Playback volume uses Web Audio `GainNode` strictly inside the Electron app. Windows system volume and mute state are never modified.
-- **Optional Hindi Voice Pack:** Windows Settings → Time & language → Speech → Add voices (`Hindi - India`) enables native Devanagari SAPI pronunciation without installing third-party AI weights.
+- **Readiness:** **`SYSTEM_NATIVE_READY`** + **`HINDI_VOICE_UNAVAILABLE`**
+- **Installed Voices:** `Microsoft David Desktop` (`en-US`, Male), `Microsoft Zira Desktop` (`en-US`, Female). No native Hindi voice pack installed; `cloud_tts_ready: false` (Groq Orpheus offers English/Arabic only — no Hindi!).
+- **Volume Guarantee:** Uses Web Audio `GainNode` only; Windows system volume & mute state stay untouched.
 
-## Cloud STT Providers (Currently `LIVE_STT: BLOCKED`)
+## Active Live Cloud STT (`GROQ` Free Tier Verified!)
+- **Provider:** `groq_whisper_stt` (`whisper-large-v3-turbo`)
+- **Credential:** Owner-authorized `GROQ_API_KEY` migrated securely into encrypted Windows DPAPI vault (`data/provider_secrets.dpapi`). Backup file untouched.
+- **Readiness:** **`READY_VERIFIED`** (requires `privacy_mode: cloud_chat` **and** separate `explicitAudioConsent: true`!).
+- **Verified Free-Tier Headers (Live Probe `2027-01-02`):** `x-ratelimit-limit-requests: 100` (`99` → `98` → `97` remaining — matches official Groq Free Tier `10 RPM / 100 RPD`, `30 min/hr`, `2 hr/day`).
+- **Auto Language / Prompt Biasing:** Omits forced `language` on `"auto"` / `"hi-IN"` Hinglish turns and supplies technical prompt hints (`JARVIS, RAM, CPU, GPU, API, JSON, SQL, HTTP, Python, RAJ PC, Hinglish.`).
 
-| Provider | Env Var | Current State | Action Needed |
-| :--- | :--- | :--- | :--- |
-| **Sarvam AI (Saarika Hindi/Hinglish)** | `SARVAM_API_KEY` | Key present in env, **`BLOCKED_UNCONFIRMED_COST`** (previously returned `HTTP 402`) | Confirm active free/paid credits before enabling `zero_cost_verified=True`; never bypass policy |
-| **Groq Whisper (`whisper-large-v3-turbo`)** | `GROQ_API_KEY` | `UNCONFIGURED` | Add free-tier Groq key via secure env only if desired; never commit keys to Git |
-| **Windows SAPI STT** | OS built-in | `en-US` recognizer only (`MS-1033-80-DESK`); no Hindi pack | Not used for Hinglish dictation |
-
-## Disabled / Held Voice Providers
-
-- **Edge-TTS (`EdgeTTSOptInAdapter`):** Disabled by default (unofficial endpoint, requires explicit owner opt-in).
-- **Sarvam TTS:** Blocked (`zero_cost_verified=False`, prior `HTTP 402`).
-- **Voice Cloning:** **`ON HOLD`** per owner instruction.
-- **Local Whisper / Piper / Kokoro / Wake-Word Weights:** **`DISABLED`** (zero large model downloads on 4 GB VRAM / 8 GB RAM laptop).
-
-> Never paste API keys into chat, screenshots, `localStorage`, or tracked files.
+## Blocked / Held Voice Providers
+- **Sarvam AI (`sarvam_stt` / `sarvam_tts`):** Key present in backup env, **`BLOCKED_UNCONFIRMED_COST`** (previous `HTTP 402` credits exhausted — strictly NOT retried).
+- **Windows SAPI Recognizer (`windows_sapi_stt`):** `en-US` only (`MS-1033-80-DESK`), not used for Hinglish dictation.
+- **Edge-TTS:** Disabled by default (unofficial endpoint).
+- **Voice Cloning:** **`ON HOLD`**. **Wake Word:** **`DISABLED_POLICY`**. **Local Whisper/Piper/Kokoro:** **`DISABLED`**.

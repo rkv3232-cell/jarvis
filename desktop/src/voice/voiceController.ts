@@ -50,6 +50,7 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
   const [playbackPaused, setPlaybackPaused] = useState(false);
   const [transcriptDraft, setTranscriptDraft] = useState('');
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [micPermissionDenied, setMicPermissionDenied] = useState(false);
   const [lastAudioMeta, setLastAudioMeta] = useState<LastAudioMeta | null>(null);
 
   const captureRef = useRef<AudioCaptureEngine | null>(null);
@@ -59,9 +60,16 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
 
+  const ensureCapture = () => {
+    if (!captureRef.current) captureRef.current = new AudioCaptureEngine();
+    return captureRef.current;
+  };
+  const ensurePlayback = () => {
+    if (!playbackRef.current) playbackRef.current = new AudioPlaybackEngine();
+    return playbackRef.current;
+  };
+
   useEffect(() => {
-    captureRef.current = new AudioCaptureEngine();
-    playbackRef.current = new AudioPlaybackEngine();
     return () => {
       captureRef.current?.cancel();
       playbackRef.current?.dispose();
@@ -79,18 +87,18 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
     }
   }, []);
 
+  // LAZY (v1.0.0-rc2 RAM fix): NEVER call navigator.mediaDevices.enumerateDevices() on startup!
+  // Calling enumerateDevices on mount spawns Chromium audio/media utility processes (~185 MB).
   const refreshMics = useCallback(async () => {
-    if (!captureRef.current) return;
-    const list = await captureRef.current.listMicrophones();
+    const list = await ensureCapture().listMicrophones();
     setMics(list);
   }, []);
 
   useEffect(() => {
     if (cfg.connected) {
       void refreshVoiceStatus();
-      void refreshMics();
     }
-  }, [cfg.connected, refreshVoiceStatus, refreshMics]);
+  }, [cfg.connected, refreshVoiceStatus]);
 
   const stopPlayback = useCallback((silentReset = false) => {
     playbackRef.current?.stop();
@@ -128,8 +136,8 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
     const cur = cfgRef.current;
     const r = await jarvisClient.voiceTranscribe({
       audio_base64: res.audioBase64,
-      stt_provider_id: 'sarvam_stt',
-      language_hint: 'hi-IN',
+      stt_provider_id: voiceStatus?.default_stt_provider || 'groq_whisper_stt',
+      language_hint: 'auto',
       privacy_mode: cur.privacyMode,
       explicit_audio_consent: cur.explicitAudioConsent,
     });
@@ -150,7 +158,7 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
     }
     setTranscriptDraft(text);
     setVoiceState('reviewing');
-  }, []);
+  }, [voiceStatus]);
 
   const startMic = useCallback(async () => {
     // Push-to-interrupt: always silence active playback & invalidate stale turns!
@@ -158,9 +166,9 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
     stopPlayback(true);
     await jarvisClient.voiceCancel().catch(() => {});
     setVoiceError(null);
+    setMicPermissionDenied(false);
 
-    if (!captureRef.current) return;
-    const res = await captureRef.current.start({
+    const res = await ensureCapture().start({
       deviceId: selectedMicId || undefined,
       maxDurationSec: 25,
       onLevel: (lvl) => {
@@ -175,6 +183,7 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
     if (!res.ok) {
       setMicActive(false);
       setMicLevel(0);
+      if (res.errorCode === 'MIC_PERMISSION_DENIED') setMicPermissionDenied(true);
       setVoiceError(`${res.errorCode || 'MIC_ERR'}: ${res.message || 'Cannot open microphone.'}`);
       setVoiceState('error');
       return;
@@ -267,16 +276,12 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
         spokenText: t.spoken_text,
       });
 
-      if (!playbackRef.current) {
-        setVoiceState('error');
-        return false;
-      }
-
+      const player = ensurePlayback();
       setPlaybackActive(true);
       setPlaybackPaused(false);
       setVoiceState('speaking');
 
-      const started = await playbackRef.current.playWav({
+      const started = await player.playWav({
         audioBase64: t.audio_base64 || '',
         mimeType: t.mime_type,
         durationSec: t.duration_sec,
@@ -335,6 +340,7 @@ export function useVoiceController(cfg: VoiceControllerConfig) {
       setVoiceState((prev) => (prev === 'reviewing' ? 'idle' : prev));
     },
     voiceError,
+    micPermissionDenied,
     clearVoiceError: () => setVoiceError(null),
     lastAudioMeta,
     refreshVoiceStatus,

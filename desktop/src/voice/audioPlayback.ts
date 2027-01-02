@@ -47,6 +47,7 @@ export class AudioPlaybackEngine {
   private timeData: Uint8Array<ArrayBuffer> | null = null;
   private rafId: number | null = null;
   private timerId: number | null = null;
+  private idleCloseTimer: number | null = null;
 
   private volume = 0.85;
   private playing = false;
@@ -116,6 +117,39 @@ export class AudioPlaybackEngine {
     }
   }
 
+  private clearIdleClose(): void {
+    if (this.idleCloseTimer !== null) {
+      clearTimeout(this.idleCloseTimer);
+      this.idleCloseTimer = null;
+    }
+  }
+
+  private scheduleIdleClose(): void {
+    this.clearIdleClose();
+    this.idleCloseTimer = window.setTimeout(() => {
+      if (!this.playing && !this.paused && this.ctx) {
+        this.closeAudioContextOnly();
+      }
+    }, 3000);
+  }
+
+  private closeAudioContextOnly(): void {
+    this.clearIdleClose();
+    if (this.ctx) {
+      try {
+        this.gain?.disconnect();
+        this.analyser?.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+      void this.ctx.close().catch(() => {});
+      this.ctx = null;
+      this.gain = null;
+      this.analyser = null;
+      this.timeData = null;
+    }
+  }
+
   private stopNodeOnly(): void {
     if (this.source) {
       try {
@@ -172,11 +206,15 @@ export class AudioPlaybackEngine {
       durationSec: this.durationSec,
       source: 'idle',
     });
+    this.buffer = null;
+    this.scheduleIdleClose();
     this.callbacks.onEnded?.();
   }
 
   async playWav(opts: PlayWavOptions): Promise<boolean> {
+    this.clearIdleClose();
     this.stop();
+    this.clearIdleClose();
     this.callbacks = { onLevel: opts.onLevel, onEnded: opts.onEnded, onError: opts.onError };
     this.envelope = Array.isArray(opts.amplitudeEnvelope) ? opts.amplitudeEnvelope : [];
     this.durationSec = Math.max(0, opts.durationSec || 0);
@@ -294,16 +332,11 @@ export class AudioPlaybackEngine {
       durationSec: 0,
       source: 'idle',
     });
+    this.scheduleIdleClose();
   }
 
   dispose(): void {
     this.stop();
-    if (this.ctx) {
-      void this.ctx.close().catch(() => {});
-      this.ctx = null;
-      this.gain = null;
-      this.analyser = null;
-      this.timeData = null;
-    }
+    this.closeAudioContextOnly();
   }
 }

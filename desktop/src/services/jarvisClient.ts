@@ -32,7 +32,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '1.0.0-rc1',
+  desktopVersion: '1.0.0-rc2',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,

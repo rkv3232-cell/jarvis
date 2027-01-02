@@ -184,11 +184,19 @@ class GroqWhisperSTTAdapter(BaseSTTAdapter):
         t0 = time.perf_counter()
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=timeout_sec) as client:
+                form_data: dict[str, str] = {
+                    "model": "whisper-large-v3-turbo",
+                    "response_format": "verbose_json",
+                    "prompt": "JARVIS, RAM, CPU, GPU, API, JSON, SQL, HTTP, Python, RAJ PC, Hinglish.",
+                }
+                lh = (language_hint or "").strip().lower()
+                if lh and lh not in {"auto", "hinglish", "hi-in"}:
+                    form_data["language"] = lh[:2]
                 resp = await client.post(
                     "https://api.groq.com/openai/v1/audio/transcriptions",
                     headers={"Authorization": f"Bearer {self._api_key}"},
                     files={"file": ("voice.wav", audio_bytes, "audio/wav")},
-                    data={"model": "whisper-large-v3-turbo", "language": language_hint[:2]},
+                    data=form_data,
                 )
         except httpx.TimeoutException:
             return STTResult(ok=False, provider_id=self.provider_id, error_code="STT_TIMEOUT", message="Groq STT timed out.")
@@ -201,18 +209,28 @@ class GroqWhisperSTTAdapter(BaseSTTAdapter):
             return STTResult(ok=False, provider_id=self.provider_id, error_code=code, message=f"Groq STT HTTP {resp.status_code}.", latency_ms=lat)
 
         try:
-            txt = str(resp.json().get("text") or "").strip()
+            body = resp.json()
+            txt = str(body.get("text") or "").strip()
+            detected_lang = str(body.get("language") or language_hint)
+            avg_logprob = None
+            segs = body.get("segments")
+            if isinstance(segs, list) and segs:
+                lps = [float(s["avg_logprob"]) for s in segs if isinstance(s, dict) and s.get("avg_logprob") is not None]
+                if lps:
+                    avg_logprob = sum(lps) / len(lps)
         except Exception:
             return STTResult(ok=False, provider_id=self.provider_id, error_code="MALFORMED_RESPONSE", message="Malformed Groq STT response.", latency_ms=lat)
         if not txt:
             return STTResult(ok=False, provider_id=self.provider_id, error_code="EMPTY_TRANSCRIPT", message="Empty transcript returned.", latency_ms=lat)
 
+        low_conf = bool(avg_logprob is not None and avg_logprob < -0.8)
         return STTResult(
             ok=True,
             provider_id=self.provider_id,
             text=txt,
             normalized_text=normalize_hinglish_transcript(txt),
-            language=language_hint,
+            language=detected_lang,
+            low_confidence=low_conf,
             latency_ms=lat,
         )
 

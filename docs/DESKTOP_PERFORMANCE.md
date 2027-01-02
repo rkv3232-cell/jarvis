@@ -1,29 +1,24 @@
-# J.A.R.V.I.S 08 Desktop Performance — Consistent Measurement Windows (`v1.0.0-rc1`)
+# J.A.R.V.I.S 08 Desktop Performance (`v1.0.0-rc2` — After Lazy Voice & Event-Loop Fixes)
 
 ## Soak Breakdown (`tests/e2e_soak_stability.py`, Real Electron `45.8.3`, `14/14 PASS`)
 
-| Window | Total Tree MB | Main MB | Renderer MB | GPU MB | Other MB | Procs |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baseline** (3D Robot ready) | **`590.72`** | `107.54` | `98.88` | **`152.03`** | `232.27` | `6` |
-| Switch `10` (`3D ↔ 2D`, persistent canvas) | `609.85` | `111.88` | `98.73` | `166.86` | `232.39` | `6` |
-| Switch `20` | `627.02` | `112.71` | `99.46` | `171.38` | `243.47` | `6` |
-| Switch `30` | `625.64` | `112.27` | `98.61` | **`171.34`** | `243.43` | `6` |
-| After `20×` Companion open/close cycles | `626.32` | `115.01` | `97.49` | `170.29` | `243.54` | `6` |
-| After `15×` Theme changes | `627.06` | `115.67` | `97.57` | `170.29` | `243.54` | `6` |
-| After `100` Local chat turns (`1.51 s`) | `630.38` | `118.45` | `98.21` | `170.19` | `243.54` | `6` |
-| **End of Workload / Peak** *(after min/restore + nav)* | **`675.21`** | `117.70` | `117.88` | `196.11` | `243.52` | `6` |
-| **Post-Settling** *(+2.0 s idle GC)* | **`674.03`** | `117.44` | `120.21` | **`192.86`** | `243.52` | `6` |
+| Window | `v1.0.0-rc1` Total MB | `v1.0.0-rc2` Total MB | Main MB | Renderer MB | GPU MB | Other MB | Procs |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline** (3D Robot ready, no voice) | `590.72` | **`423.71`** | `106.61` | `106.99` | `162.79` | **`47.32`** | **`4`** |
+| Switch `10` (`3D ↔ 2D`) | `609.85` | `512.02` | `112.02` | `119.17` | `233.45` | `47.38` | `4` |
+| Switch `20` | `627.02` | `522.11` | `111.56` | `121.22` | `241.93` | `47.40` | `4` |
+| Switch `30` | `625.64` | `528.28` | `111.74` | `121.63` | `247.51` | `47.40` | `4` |
+| After `20×` Companion cycles | `626.32` | `527.45` | `114.23` | `118.43` | `247.32` | `47.46` | `4` |
+| After `15×` Theme changes | `627.06` | `538.14` | `114.78` | `127.88` | `248.02` | `47.46` | `4` |
+| After `100` Local chat turns (`0.93s`) | `630.38` | `543.07` | `117.61` | `129.79` | `248.21` | `47.48` | `4` |
+| **Peak / End of Workload** | `675.21` | **`549.66`** | `119.52` | `132.18` | `250.48` | `47.48` | `4` |
+| **Post-Settling** *(+2.0 s idle GC)* | `674.03` | **`473.85`** | `119.31` | `132.42` | **`174.57`** | **`47.55`** | **`4`** |
 
-## Additional Metrics (`v1.0.0-rc1`)
-- Cold startup: **`947.61 ms`** (`e2e_soak`) | **`907.99 ms`** (`e2e_v070_3d`) | **`1067.42 ms`** (`e2e_electron`)
-- Warm relaunch: **`1107.28 ms`** (`e2e_soak`) | **`878.76 ms`** (`e2e_v070_3d`) | **`1023.13 ms`** (`e2e_electron`)
-- Graceful shutdown: **`188.28 ms`** (`e2e_soak`) | **`121.33 ms`** (`e2e_v070_3d`) | **`104.17 ms`** (`e2e_electron`)
-- Observed 3D FPS: **`56 FPS`** (`108` meshes / `85` geometries) | Idle root CPU: **`0.0%`**
-- `e2e_v070_3d_runner.py` `3×` switch delta: **`-10.85 MB`**
-- `e2e_electron_runner.py`: stream `349.02 / 901.55 ms`, cancel **`32.86 ms`**, chat roundtrip **`29.15 ms`**
-- Windows SAPI TTS synthesis (`7.978s` WAV): **`3582.77 ms`** (`sync: analyser`, `peak_robot_audio_level: 0.0964`)
-- Remaining child processes after quit: **`0`**
-
-## Honest Memory Note (`v0.9.0` → `v1.0.0-rc1`)
-- Main (`107.54 MB`), Renderer (`98.88 MB`), and GPU (`152.03 MB`) baselines match `v0.9.0` almost identically (`30×` switch GPU delta `+19.31 MB`).
-- **Process Overhead Change:** `procs` rose from `4` → `6` and `other` rose from `~47 MB` → `232–243 MB` because Electron spawned Chromium's utility/audio subsystem processes alongside voice hooks (`useVoiceController`). That raised total tree baseline from `407.30` → **`590.72 MB`** (settled **`674.03 MB`**). Deferring `AudioContext` / media checks strictly until user action should be evaluated in Phase 09 if 8 GB laptop pressure rises.
+## Key Latency & Startup Metrics (`v1.0.0-rc2`)
+- **Cold startup:** `515.27 ms` (`soak`) | `576.19 ms` (`electron`) | `601.82 ms` (`3d`) | **`383.24 MB`** (`cold_no_voice`, `audio_utility: 0.0 MB`!)
+- **Warm relaunch:** `504.10 ms` (`soak`) | `512.49 ms` (`electron`) | `520.94 ms` (`3d`)
+- **Graceful shutdown:** `109.17 ms` (`soak`) | `68.66 ms` (`3d`) | `283.89 ms` (`electron`) | **`0` leaked children**
+- **Stream First Visible Chunk (`e2e_electron`):** **`153.72 ms`** (down from **`1483.22 ms`** after fixing the `2061.8 ms` `capabilities_dashboard` PowerShell stall — **`9.6×` faster!**)
+- **Stream Total / Cancel / Chat Roundtrip:** `750.98 ms` / **`16.7 ms`** / **`16.52 ms`**
+- **Observed 3D FPS:** **`60 FPS`** (`108` meshes / `85` geometries)
+- **Voice Playback RAM (`e2e_v100rc2`):** `515.57 MB` during playback → `497.08 MB` post-idle (`audio_utility: 91.06 MB` kept warm by Chromium once voice is used).
