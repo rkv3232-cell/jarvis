@@ -1,8 +1,8 @@
 # J.A.R.V.I.S. — PC-First Personal AI Assistant (`rkv3232-cell/jarvis`)
 
 > **Primary Spec:** [docs/JARVIS_PC_FIRST_PRD.md](docs/JARVIS_PC_FIRST_PRD.md) (v1.0)  
-> **Current Version:** **`v1.0.0-rc2`** *(Integration Candidate — Electron `45.8.3` + Three.js `0.188.0` + Windows DPAPI Vault + Live Groq Free-Tier STT + OS-Native Windows SAPI TTS)* — Model-aware compact `PromptBuilder` (**fixes desktop `EMPTY_RESPONSE`**), honest single pre-output buffered fallback, **live Groq `whisper-large-v3-turbo` STT** (`100 RPD` Free Tier: EN `1.00`, Tech `0.80`), **lazy voice RAM optimization** (`383.24 MB` cold, `423.71 → 549.66 → 473.85 MB` soak, **`60 FPS`**), **`153.72 ms` first visible stream chunk** (`9.6×` faster), **`94/94` pytest**, **`4/4` `e2e_v100`**, **`5/5` `e2e_v090`**, **`13/13` 3D**, **`18/18` Electron**, **`14/14` soak**.  
-> **Locks:** Zero local AI model downloads. Paid APIs disabled. Native Hindi TTS (`HINDI_VOICE_UNAVAILABLE`), native human Hindi STT (`NOT_RUN`), wake-word `DISABLED_POLICY`, voice cloning `ON HOLD`, private camera `OFF`.
+> **Current Version:** **`v1.0.0-rc3`** *(Integration Candidate — Electron `45.8.3` + Three.js `0.188.0` + Windows DPAPI Vault + Groq Free-Tier STT + Windows SAPI TTS + Unified `computer_use/` + `Ctrl` Panel)* — Real Workflows **A–E** (Win32 QA Editor SHA-256, Calc `458×24=10992` isolated, isolated Playwright table+modal+form, privacy-first one-shot `PrintWindow` + pixel diff, Offline PC zero fallback), **`AUTO` Nemotron live-verified (`2/2`)**, **`0.008 ms`** local cancel signal, **`98/98` pytest**, **`5/5` `e2e_v100rc3_computer_ui`**, **`4/4` `e2e_v100`**, **`5/5` `e2e_v090`**, **`13/13` 3D**, **`18/18` Electron (`149.62 ms` first chunk)**, **`14/14` soak (`56 FPS`, `423.75 → 524.06 → 502.67 MB`, `procs: 4`)**.  
+> **Safety Locks:** Continuous screen capture `OFF`, Cloud Vision `BLOCKED`, OpenSky `TEMPLATE_ONLY`, Camera `OFF`, Wake-word `DISABLED_POLICY`, Voice Cloning `ON HOLD`, Aadhaar/banking/OTP earliest-boundary blocked.
 
 ## Quick Launch
 ```powershell
@@ -12,6 +12,6 @@
 ```
 
 ## Key Docs
-- [PHASE_09A_TEST_REPORT.md](docs/PHASE_09A_TEST_REPORT.md) | [PROMPT_OPTIMIZATION.md](docs/PROMPT_OPTIMIZATION.md) | [CLOUD_INTELLIGENCE.md](docs/CLOUD_INTELLIGENCE.md) | [VOICE_MEMORY_PERFORMANCE.md](docs/VOICE_MEMORY_PERFORMANCE.md)
-- [VOICE_PROVIDER_SETUP.md](docs/VOICE_PROVIDER_SETUP.md) | [VOICE_CONVERSATION_EVIDENCE.md](docs/VOICE_CONVERSATION_EVIDENCE.md) | [VOICE_PRIVACY.md](docs/VOICE_PRIVACY.md) | [VOICE_ARCHITECTURE.md](docs/VOICE_ARCHITECTURE.md)
-- [DESKTOP_PERFORMANCE.md](docs/DESKTOP_PERFORMANCE.md) | [CAPABILITY_MATRIX.md](docs/CAPABILITY_MATRIX.md) | [KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) | [NEXT_PHASE.md](docs/NEXT_PHASE.md)
+- [PHASE_09B_TEST_REPORT.md](docs/PHASE_09B_TEST_REPORT.md) | [COMPUTER_USE_ARCHITECTURE.md](docs/COMPUTER_USE_ARCHITECTURE.md) | [WINDOWS_CONTROL_MATRIX.md](docs/WINDOWS_CONTROL_MATRIX.md) | [BROWSER_AUTOMATION.md](docs/BROWSER_AUTOMATION.md)
+- [SCREEN_PRIVACY.md](docs/SCREEN_PRIVACY.md) | [OPENSKY_COMPATIBILITY.md](docs/OPENSKY_COMPATIBILITY.md) | [ACTION_VERIFICATION.md](docs/ACTION_VERIFICATION.md) | [EMERGENCY_STOP_RESULTS.md](docs/EMERGENCY_STOP_RESULTS.md) | [WORKFLOW_EVIDENCE.md](docs/WORKFLOW_EVIDENCE.md)
+- [PHASE_09A_TEST_REPORT.md](docs/PHASE_09A_TEST_REPORT.md) | [DESKTOP_PERFORMANCE.md](docs/DESKTOP_PERFORMANCE.md) | [CAPABILITY_MATRIX.md](docs/CAPABILITY_MATRIX.md) | [KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) | [NEXT_PHASE.md](docs/NEXT_PHASE.md)

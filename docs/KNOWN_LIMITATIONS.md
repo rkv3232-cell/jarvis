@@ -1,8 +1,8 @@
-# JARVIS v1.0.0-rc2 — Known Limitations & Honest Blockers
+# JARVIS v1.0.0-rc3 — Known Limitations & Honest Blockers
 
-1. **Native Human Hindi Audio STT Unverified (`NOT_RUN`):** Groq `whisper-large-v3-turbo` is live-verified on English (`1.00`) and mixed tech (`0.80`) SAPI WAV fixtures (`100 RPD` Free Tier). Fixture 2 (`0.50`) used English-accented David TTS reading Roman Hinglish, so native human Hindi accuracy still needs an explicit owner mic test later.
-2. **No Native Hindi TTS Voice (`HINDI_VOICE_UNAVAILABLE`):** Windows has only `Microsoft David Desktop` and `Microsoft Zira Desktop` (`en-US`). Groq Orpheus supports only English/Arabic; Sarvam remains blocked (`HTTP 402`); `edge-tts` is disabled by default (unofficial).
-3. **Live Electron `nemotron` Re-Test Pending Next Budget:** Our `AUTO` forwarding bug routed `REQ 3–6` in Phase 09A back to `liquid/lfm-3-1.7b:free`. Code is fixed and spy-unit-tested; live Electron proof for `nemotron` awaits Phase 09B budget (`6/6` cap strictly respected).
-4. **Chromium Audio Utility Warm Retention:** Cold startup now uses **`0.00 MB` audio utility** (`383.24 MB` total!), and post-playback idle closes `AudioContext` after `3s`. However, Chromium keeps its `AudioService` utility process (`~91 MB`) alive after first playback until app exit.
-5. **Groq LLM Eligibility Unconfirmed:** `GROQ_API_KEY` is securely in DPAPI vault and verified for **STT**, while Groq chat models (`qwen/qwen3.8-27b`, etc.) stay `model_eligibility: "unknown"` (fail closed) until free-tier LLM verification is explicitly run.
+1. **Cloud Vision Understanding = `BLOCKED`:** One-shot local window preview, earliest protected-target blocking, SHA-256 hash, and before/after pixel diff are live-verified. Cloud vision upload remains blocked because no zero-cost vision provider is authorized/verified yet.
+2. **OpenSky Runtime Absent on Laptop:** Only `config/opensky.yaml.template` and `ExternalCUAAdapter("opensky")` boundary exist locally (`TEMPLATE_ONLY_MISSING_CHECKOUT`). Evaluate on RAJ PC.
+3. **Calculator UWP Keystrokes (`WF-B`):** Preserves user's open Calculator context — does not send blind GUI keystrokes into UWP Calc (`gui_keystrokes_sent: false`). Arithmetic check `458 × 24 = 10992` passed isolated.
+4. **Streaming Latency on `nemotron-3.5-lightning:free`:** Verified `AUTO` desktop routing (`2/2` PASS) took `10.6–14.0 s` under `stream=true` because reasoning cannot be disabled when streaming on OpenRouter (non-stream `reasoning:false` in Phase 07 was `863 ms`).
+5. **Voice Gaps:** Native human Hindi STT `NOT_RUN`, native Hindi SAPI voice pack unavailable (`HINDI_VOICE_UNAVAILABLE`), Sarvam `HTTP 402` respected, Groq LLM `model_eligibility: "unknown"`.
 6. **Held / Offline Features:** Wake-word `DISABLED_POLICY`, voice cloning `ON HOLD`, private camera `OFF`, continuous screen capture `OFF`, Telegram disabled, weather unconfigured, Gemini invalid, RAJ PC offline.

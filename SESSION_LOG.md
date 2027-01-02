@@ -5,6 +5,12 @@
 ## 2026-12-31 — Day Agent (Main PC)
 - Verified RAJ PC (`i9-14900K`, `31.77 GB RAM`, `Intel UHD Graphics`, `E:` `132.34 GB` free) and cloned `hermes-agent/`, `openclaw/`, `NOCA/`, `NemoClaw/`. Skipped archived `UI-TARS-desktop` (CVE-2026-81735).
 
+## 2027-01-02 — Night Agent (Laptop) — Phase 09B (`v1.0.0-rc3` Computer-Use, Screen Vision & Workflows A–E)
+- **Live `AUTO` Nemotron Verification (`2/2` exact cap):** Coding (`14006.1 ms`) + 2-line follow-up (`10610.9 ms`) both auto-routed & rendered **`Cloud • nemotron-3.5-lightning:free`** in real Electron (zero `EMPTY_RESPONSE`).
+- **Unified `computer_use/` + `Ctrl` Panel:** Built `contracts`, `cancellation` (`0.008 ms` signal), `scoped_files`, `screen_privacy` (Aadhaar/banking/OTP earliest block, continuous capture `OFF`, cloud vision `BLOCKED`), `window_inspector`, `screen_capture` (one-shot `PrintWindow` + pixel diff + discard), `workflows` A–E, and `service` (wired into `/api/computer/*`, Electron allowlist, Emergency Stop, and `ComputerControlPanel.tsx`).
+- **Verification:** `npm run build` (`1.85s`, `0` TS errors), **`98/98` pytest** (`40.37s`), **`5/5` `e2e_v100rc3_computer_ui`** (WF-A `186.58 ms`, WF-C `2791.59 ms`, WF-D `78.62%` diff, cancel `0.008 ms`), **`4/4` `e2e_v100`**, **`5/5` `e2e_v090`**, **`13/13` 3D**, **`18/18` Electron (`149.62 ms` first chunk)**, **`14/14` soak (`56 FPS`, `423.75 → 524.06 → 502.67 MB`, `procs: 4`, `0` leaks)**.
+- **Next Step:** Phase 10 RAJ PC dual-machine deployment (`docs/NEXT_PHASE.md`).
+
 ## 2027-01-02 — Night Agent (Laptop) — Phase 09A (`v1.0.0-rc2` Prompt, Groq STT & RAM Optimization)
 - **`EMPTY_RESPONSE` Root Cause & Fix:** OpenRouter metadata proved `liquid/lfm-3-1.7b:free` `reasoning.mandatory: True` vs `nemotron` `False`. Added compact model-aware `core/prompt_builder.py`, single pre-output buffered fallback, and fixed `AUTO` `target_model_id` forwarding in `core/conversation_engine.py`. Electron desktop `liquid` passed `5/6` (`915–6472 ms`, Hinglish + Python code + JSON; `REQ 5` caught the `AUTO` forwarding bug).
 - **Groq Free-Tier STT Live:** Migrated owner-authorized `GROQ_API_KEY` into Windows DPAPI vault (`openrouter_cloud` untouched). Live `whisper-large-v3-turbo` (`3/3`, `100 RPD` Free Tier headers): EN `1.00`, mixed tech `0.80`, Hinglish-via-en-TTS `0.50` (native Hindi `NOT_RUN`; Sarvam `402` respected). Added `SYSTEM_NATIVE_READY`, `HINDI_VOICE_UNAVAILABLE`, `STT_UNAVAILABLE`, `MIC_PERMISSION_REQUIRED` badges + enhanced speech formatter.

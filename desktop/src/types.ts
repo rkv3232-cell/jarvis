@@ -9,7 +9,7 @@ export type OrbState =
 
 export type TargetDevice = 'AUTO' | 'LAPTOP' | 'PC' | 'MOBILE';
 export type DisplayMode = 'hud' | 'focus' | 'cockpit' | 'minimal' | 'conversation' | 'companion';
-export type ActiveTab = 'hud' | 'chat' | 'tasks' | 'memory' | 'skills' | 'settings';
+export type ActiveTab = 'hud' | 'chat' | 'control' | 'tasks' | 'memory' | 'skills' | 'settings';
 export type RendererPreference = 'auto' | 'robot-3d' | 'canvas-orb-2d';
 export type PrivacyMode = 'local_only' | 'cloud_chat' | 'private_session';
 export type TTSOutputMode = 'text_only' | 'voice_commands_only' | 'short_summary' | 'speak_all';

@@ -1,0 +1,9 @@
+# JARVIS v1.0.0-rc3 — Workflow A–E Execution Evidence
+
+| Workflow | Tier | What Actually Ran | Verification Evidence | Timing | Status |
+| :--- | :---: | :--- | :--- | :---: | :---: |
+| **Workflow A — QA Editor Save** | `UIA` | Disposable empty Win32 Edit process launched → unique marker set externally → read back → saved inside scoped `qa_sandbox/cu_files` → SHA-256 verified → QA window closed | `PID`, `HWND`, exact readback, `sha256` (`passed=true`) | **`186.58 ms`** *(verify `12.77 ms`)* | **PASS (`LIVE_E2E`)** |
+| **Workflow B — Calculator (`458×24`)** | `NATIVE` | Detected pre-existing user Calc (`gui_keystrokes_sent: false` to preserve user session) → verified `458 × 24 = 10992` | `isolated_arithmetic_check` (`passed=true`) | `< 10 ms` | **PASS (isolated math; GUI keys `NOT_RUN`)** |
+| **Workflow C — Browser QA** | `BROWSER` | Local `qa_site.html` in isolated Playwright Chromium → headings, `3` table rows, form fill/submit, delayed element (`DELAYED_READY_OK`), modal dialog (`DIALOG_ACTIVE_OK`) → clean close | `playwright_dom_readback` (`passed=true`, `untrusted_external: true`) | **`2791.59 ms`** | **PASS (`LIVE_E2E`)** |
+| **Workflow D — Screen Vision** | `SCREEN` | Verified `Aadhaar UCL` blocked at earliest metadata boundary → launched safe color-changing QA window → one-shot `PrintWindow` before/after capture → pixel diff **`78.62%`** → cloud vision checked `BLOCKED` → temp RAM frames discarded | `oneshot_window_capture_diff` (`passed=true`) | `~1 s` | **PASS (`LIVE_E2E`)** |
+| **Workflow E — Offline PC** | `WORKFLOW` | Submitted `"PC par Notepad kholo"` with `requested_target=PC` while offline → verified `initial_state=blocked` (zero local fallback!) → `request_cancel` confirmed terminal `blocked` (`never_executes=true`) | `offline_target_guard` (`passed=true`) | **`7.7 ms`** | **PASS (`ISOLATED_TEST`)** |

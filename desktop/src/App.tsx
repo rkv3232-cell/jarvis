@@ -7,6 +7,7 @@ import { HudOverviewPanel } from './components/panels/HudOverviewPanel';
 import { TasksPanel } from './components/panels/TasksPanel';
 import { MemorySkillsPanel } from './components/panels/MemorySkillsPanel';
 import { SettingsPanel } from './components/panels/SettingsPanel';
+import { ComputerControlPanel } from './components/panels/ComputerControlPanel';
 import { useVoiceController } from './voice/voiceController';
 import { jarvisClient } from './services/jarvisClient';
 import type {
@@ -28,7 +29,7 @@ import type {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '1.0.0-rc2',
+  desktopVersion: '1.0.0-rc3',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -420,8 +421,8 @@ export default function App() {
 
   const handleEmergencyStop = async () => {
     setAvatarState('cancelled');
-    setCaption('Emergency stop triggered — cancelling active JARVIS tasks & voice...');
-    await voice.interruptAndReset();
+    setCaption('Emergency stop triggered — cancelling active JARVIS tasks, voice & computer actions...');
+    await Promise.allSettled([voice.interruptAndReset(), jarvisClient.computerCancelAll()]);
     const res = await jarvisClient.emergencyStop();
     if (res.ok) {
       setCaption(`Emergency stop complete — ${res.cancelledCount} active task(s) cancelled.`);
@@ -698,6 +699,7 @@ export default function App() {
           {([
             ['hud', 'HUD'],
             ['chat', 'Chat'],
+            ['control', 'Ctrl'],
             ['tasks', 'Tasks'],
             ['memory', 'Mem'],
             ['skills', 'Skills'],
@@ -839,6 +841,15 @@ export default function App() {
               micPermissionDenied={voice.micPermissionDenied}
               sttReady={voice.voiceStatus?.live_stt_status === 'READY'}
               ttsReady={voice.voiceStatus?.tts_status === 'SYSTEM_NATIVE_READY'}
+            />
+          )}
+          {activeTab === 'control' && (
+            <ComputerControlPanel
+              connected={connected}
+              onStateHint={(st, cap) => {
+                setAvatarState(st);
+                setCaption(cap);
+              }}
             />
           )}
           {activeTab === 'tasks' && (

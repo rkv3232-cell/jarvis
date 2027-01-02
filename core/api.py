@@ -68,9 +68,37 @@ from providers.free_model_router import classify_free_model, recommend_free_rout
 from providers.free_tier_policy import evaluate_model_eligibility
 from providers.provider_registry import ProviderRegistry
 from providers.secret_store import ProviderSecretStore
+from computer_use.service import ComputerUseService
 from voice.voice_service import VoiceService
 
-CORE_VERSION = "1.0.0-rc2"
+CORE_VERSION = "1.0.0-rc3"
+
+
+class ComputerWindowActionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hwnd: int = Field(..., ge=1)
+    action: str = Field(..., pattern="^(focus|minimize|maximize|restore)$")
+
+
+class ComputerCaptureBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hwnd: int = Field(..., ge=1)
+    explicit_window_selected: bool = True
+    one_shot_only: bool = True
+
+
+class ComputerWorkflowBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., pattern="^(workflow_a|workflow_b|workflow_c|workflow_d|workflow_e|editor|notepad|calculator|calc|browser|screen|vision|offline_pc)$")
+
+
+class ComputerFileBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: str = Field(..., pattern="^(list_dir|create_folder|create_file|read_file|append_file|save_as|verify_content|compare_hashes)$")
+    path: str = Field(default=".", max_length=240)
+    target_path: Optional[str] = Field(default=None, max_length=240)
+    content: Optional[str] = Field(default=None, max_length=16000)
+    overwrite: bool = False
 
 
 class VoiceTranscribeBody(BaseModel):
@@ -269,6 +297,7 @@ def create_app(
     providers = provider_registry if provider_registry is not None else ProviderRegistry(secret_store=ProviderSecretStore(runtime_dir))
     secret_store = providers.secret_store if providers.secret_store is not None else ProviderSecretStore(runtime_dir)
     voice_svc = VoiceService(secret_store=secret_store)
+    computer_svc = ComputerUseService(repo_root=root, qa_dir=runtime_dir / "qa_sandbox", device_id=local_device_id)
     dispatcher = CommandDispatcher()
     active_transport = remote_transport if remote_transport is not None else WebSocketRemoteTransport(dispatcher)
 
@@ -1113,6 +1142,79 @@ def create_app(
     @app.post("/api/voice/cancel", dependencies=[Depends(require_auth)])
     async def voice_cancel_endpoint() -> dict[str, Any]:
         return voice_svc.cancel_active()
+
+    # --- Computer-Use & Screen Vision Endpoints (v1.0.0-rc3) ---
+
+    @app.get("/api/computer/status", dependencies=[Depends(require_auth)])
+    async def computer_status_endpoint() -> dict[str, Any]:
+        return await asyncio.to_thread(computer_svc.status)
+
+    @app.get("/api/computer/windows", dependencies=[Depends(require_auth)])
+    async def computer_windows_endpoint() -> dict[str, Any]:
+        wins = await asyncio.to_thread(computer_svc.windows.list_safe_windows)
+        return {"count": len(wins), "windows": wins}
+
+    @app.get("/api/computer/windows/{hwnd}/controls", dependencies=[Depends(require_auth)])
+    async def computer_window_controls_endpoint(hwnd: int) -> dict[str, Any]:
+        return await asyncio.to_thread(computer_svc.windows.enumerate_controls, hwnd)
+
+    @app.post("/api/computer/window-action", dependencies=[Depends(require_auth)])
+    async def computer_window_action_endpoint(body: ComputerWindowActionBody) -> dict[str, Any]:
+        return await asyncio.to_thread(computer_svc.windows.window_action, body.hwnd, body.action)
+
+    @app.get("/api/computer/telemetry", dependencies=[Depends(require_auth)])
+    async def computer_telemetry_endpoint() -> dict[str, Any]:
+        return await asyncio.to_thread(computer_svc.windows.get_system_telemetry_extended)
+
+    @app.post("/api/computer/capture", dependencies=[Depends(require_auth)])
+    async def computer_capture_endpoint(body: ComputerCaptureBody) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            computer_svc.capture.capture_window,
+            body.hwnd,
+            explicit_window_selected=body.explicit_window_selected,
+            one_shot_only=body.one_shot_only,
+        )
+
+    @app.post("/api/computer/capture/{frame_id}/discard", dependencies=[Depends(require_auth)])
+    async def computer_capture_discard_endpoint(frame_id: str) -> dict[str, Any]:
+        return await asyncio.to_thread(computer_svc.capture.discard, frame_id)
+
+    @app.post("/api/computer/workflows/run")
+    async def computer_workflow_run_endpoint(body: ComputerWorkflowBody, actor: UserIdentity = Depends(require_auth)) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            computer_svc.run_workflow,
+            body.name,
+            orchestrator=orchestrator,
+            actor=actor,
+        )
+
+    @app.post("/api/computer/files", dependencies=[Depends(require_auth)])
+    async def computer_files_endpoint(body: ComputerFileBody) -> JSONResponse:
+        try:
+            op = body.op
+            if op == "list_dir":
+                res = computer_svc.files.list_dir(body.path)
+            elif op == "create_folder":
+                res = computer_svc.files.create_folder(body.path)
+            elif op == "create_file":
+                res = computer_svc.files.create_file(body.path, body.content or "", overwrite=body.overwrite)
+            elif op == "read_file":
+                res = computer_svc.files.read_file(body.path)
+            elif op == "append_file":
+                res = computer_svc.files.append_file(body.path, body.content or "")
+            elif op == "save_as":
+                res = computer_svc.files.save_as(body.path, body.target_path or "", overwrite=body.overwrite)
+            elif op == "verify_content":
+                res = computer_svc.files.verify_content(body.path, body.content or "")
+            else:
+                res = computer_svc.files.compare_hashes(body.path, body.target_path or "")
+            return JSONResponse(status_code=200, content=res)
+        except ValueError as exc:
+            return JSONResponse(status_code=400, content={"ok": False, "error_code": "PATH_BLOCKED", "message": str(exc)})
+
+    @app.post("/api/computer/cancel", dependencies=[Depends(require_auth)])
+    async def computer_cancel_endpoint() -> dict[str, Any]:
+        return computer_svc.cancel_all(reason="API_EMERGENCY_STOP")
 
     @app.get("/api/models/registry", dependencies=[Depends(require_auth)])
     async def models_registry_endpoint() -> dict[str, Any]:

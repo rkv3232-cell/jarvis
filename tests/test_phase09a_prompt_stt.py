@@ -232,7 +232,7 @@ def test_realistic_local_voice_conversation_commands_cloud_disabled() -> None:
         app = create_app(repo_root=REPO_ROOT, data_dir=Path(td), auth_token=token, register_local_device=True, enable_scheduler_worker=False)
         hdrs = {"Authorization": f"Bearer {token}"}
         with TestClient(app) as client:
-            assert client.get("/api/version").json()["version"] == "1.0.0-rc2"
+            assert client.get("/api/version").json()["version"] == "1.0.0-rc3"
             prompts = [
                 "Hello Jarvis",
                 "Tum kya kya kar sakte ho?",

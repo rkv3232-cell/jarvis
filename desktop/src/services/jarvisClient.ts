@@ -32,7 +32,7 @@ function makeReqId(prefix = 'ui'): string {
 
 const DEFAULT_META: DesktopMeta = {
   isElectron: false,
-  desktopVersion: '1.0.0-rc2',
+  desktopVersion: '1.0.0-rc3',
   brainUrl: 'http://127.0.0.1:8788',
   authConfigured: false,
   qaMode: false,
@@ -228,6 +228,15 @@ export const jarvisClient = {
     one_shot_private_approval?: boolean;
   }) => callApi<{ ok: boolean; error_code?: string; message?: string; stt?: { text?: string; normalized_text?: string } }>('POST', '/api/voice/transcribe', payload, { timeoutMs: 25000 }),
   voiceCancel: () => callApi<{ ok: boolean; cancelled_turn_id: number }>('POST', '/api/voice/cancel'),
+  computerStatus: () => callApi<Record<string, unknown>>('GET', '/api/computer/status'),
+  computerWindows: () => callApi<{ count: number; windows: Array<{ hwnd: number; pid: number; process_name: string; title: string; class_name: string; width: number; height: number; protected: boolean; protection_reason?: string; is_minimized: boolean }> }>('GET', '/api/computer/windows'),
+  computerWindowControls: (hwnd: number) => callApi<{ ok: boolean; hwnd: number; title: string; count: number; error_code?: string; controls: Array<{ hwnd: number; role: string; name: string; class_name: string; enabled: boolean }> }>('GET', `/api/computer/windows/${hwnd}/controls`),
+  computerWindowAction: (hwnd: number, action: 'focus' | 'minimize' | 'maximize' | 'restore') => callApi<{ ok: boolean; action?: string; error_code?: string; message?: string }>('POST', '/api/computer/window-action', { hwnd, action }),
+  computerTelemetry: () => callApi<Record<string, unknown>>('GET', '/api/computer/telemetry'),
+  computerCaptureWindow: (hwnd: number) => callApi<{ ok: boolean; frame_id?: string; title?: string; width?: number; height?: number; sha256?: string; timestamp?: string; preview_base64?: string; cloud_vision_status?: string; error_code?: string; message?: string }>('POST', '/api/computer/capture', { hwnd, explicit_window_selected: true, one_shot_only: true }, { timeoutMs: 20000 }),
+  computerDiscardFrame: (frameId: string) => callApi<{ ok: boolean; discarded: boolean }>('POST', `/api/computer/capture/${encodeURIComponent(frameId)}/discard`),
+  computerRunWorkflow: (name: string) => callApi<Record<string, unknown>>('POST', '/api/computer/workflows/run', { name }, { timeoutMs: 30000 }),
+  computerCancelAll: () => callApi<{ ok: boolean; signal_latency_ms: number; discarded_frames?: number }>('POST', '/api/computer/cancel'),
   channelsStatus: () => callApi<{ channels: Array<Record<string, unknown>> }>('GET', '/api/channels/status'),
   adaptersStatus: () => callApi<Record<string, unknown>>('GET', '/api/adapters/status'),
   schedulerStatus: () => callApi<Record<string, unknown>>('GET', '/api/scheduler/status'),
